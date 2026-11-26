@@ -962,7 +962,7 @@ function renderSync(){
    which reads the list and sends a web push to every device that switched reminders on here.
    This device's subscription is kept at oncourse/<list key>/push/<device id> with its time zone.
    On iPhone and iPad this works only in the app opened from the home screen, iOS 16.4 or later. */
-const VAPID_PUBLIC = '';   // public key of the reminder job; filled in at set-up (functions/REMINDERS.md)
+const VAPID_PUBLIC = 'BK35TougVJ1wbrklOVOBqMpCNyYJch2Azs8zXwlaeryeUz4zFeGb9mp4KXf1vvPoQA3rl8wA_ilvqK4crVzKuNE';   // public key of the reminder job; filled in at set-up (functions/REMINDERS.md)
 function devId(){ let d = lsGet('dev'); if (!d){ d = randomKey().slice(0, 12); lsSet('dev', d); } return d; }
 function pushReady(){ return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; }
 function standalone(){ return navigator.standalone === true || matchMedia('(display-mode: standalone)').matches; }
