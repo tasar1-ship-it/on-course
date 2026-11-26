@@ -48,6 +48,8 @@ async function until(fn, ms) { var t = Date.now(); while (Date.now() - t < (ms |
   var errs = [];
   async function device(uid, viewport) {
     var ctx = await browser.newContext({ viewport: viewport, serviceWorkers: 'block' });   // the offline worker is tested in pwa-test.js
+    // Fixed day: the example tasks depend on the weekday, and on some days (Tuesday, Thursday, Saturday) none is left open to tick, so it runs on a Monday.
+    await ctx.clock.setFixedTime(new Date(process.env.TODAY || '2026-11-23T16:00:00'));
     await ctx.addInitScript('window.__uid = ' + JSON.stringify(uid) + ';');
     await ctx.addInitScript('Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: function (t) { window.__clip = t; return Promise.resolve(); } } });');
     await ctx.exposeFunction('__rtdb', rtdb);

@@ -1,7 +1,7 @@
 // On Course service worker. Bump VERSION on every deploy that changes a cached file.
 // No start_url in the manifest on purpose: Add to Home Screen keeps the ?j= link, and
 // ignoreSearch below serves index.html for it, so the app also starts offline.
-var VERSION = 'on-course-v3';
+var VERSION = 'on-course-v4';
 var SHELL = [
   './',
   'index.html',
@@ -29,4 +29,26 @@ self.addEventListener('fetch', function (e) {
   var req = e.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) { return; }
   e.respondWith(caches.match(req, { ignoreSearch: true }).then(function (hit) { return hit || fetch(req); }));
+});
+
+// Reminders (version 0.6): the scheduled job in functions/ sends {title, body, tag}.
+// iOS needs every push to show a notification, so one is always shown, even if the message is unreadable.
+self.addEventListener('push', function (e) {
+  var d = {};
+  try { d = e.data ? e.data.json() : {}; } catch (x) { d = {}; }
+  e.waitUntil(self.registration.showNotification(d.title || 'On Course', {
+    body: d.body || 'You have a task coming up.',
+    tag: d.tag || 'on-course',
+    icon: 'icon-192.png',
+    badge: 'icon-192.png'
+  }));
+});
+
+// Tapping a reminder brings the open app forward, or opens it.
+self.addEventListener('notificationclick', function (e) {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) {
+    for (var i = 0; i < list.length; i++) { if ('focus' in list[i]) { return list[i].focus(); } }
+    return self.clients.openWindow('./');
+  }));
 });

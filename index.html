@@ -1,10 +1,10 @@
 <!doctype html>
-<!-- On Course, version 0.5 (8 November 2026): Clean up moves ticked tasks into an Archive. Service worker: on-course-v3. -->
+<!-- On Course, version 0.6 (26 November 2026): reminders 1 hour before and on time. Service worker: on-course-v4. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="app-version" content="0.5">
+<meta name="app-version" content="0.6">
 <style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}[hidden]{display:none!important}</style>
 <title>On Course</title>
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -207,6 +207,7 @@ main{padding-block:18px 120px}
 .syncbtn[data-s="bad"] .sdot{background:var(--bad)}
 @media (max-width:759px){.syncbtn .stext{display:none}.syncbtn{padding:0 9px}.top .inner{column-gap:10px}}
 .note{margin:0;color:var(--muted)}
+.note.small{font-size:12.5px;margin-top:6px;max-width:190px}
 .block{display:grid;gap:10px;padding:14px;border:1px solid var(--line);border-radius:14px}
 .block .lab{margin:0}
 .block label{font-size:14px;color:var(--muted)}
@@ -298,6 +299,7 @@ textarea.txt{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:16px;r
       <div>
         <label class="lab" for="task-time" style="display:block">Time (optional)</label>
         <input class="txt time" id="task-time" type="time">
+        <p class="note small" id="time-note">With a time: a reminder 1 hour before and on time.</p>
       </div>
     </div>
     <p class="err" id="form-err" hidden></p>
@@ -753,6 +755,8 @@ document.addEventListener('click', e => {
   else if (a==='sync-join') syncJoin(document.getElementById('join-code').value);
   else if (a==='copy-link') copyLink(b);
   else if (a==='sync-disconnect') syncDisconnect(b);
+  else if (a==='rem-on') remindersOn(b);
+  else if (a==='rem-off') remindersOff(b);
 });
 
 /* ---------- Sync (round 1, version 0.2) ----------
@@ -872,8 +876,8 @@ function syncJoin(text){
 }
 function syncDisconnect(b){
   if (!b.classList.contains('armed')){ b.classList.add('armed'); b.textContent = 'Tap again to disconnect'; return; }
-  ['cfg','key','linked','pending'].forEach(k => lsSet(k, null));
-  location.replace(location.pathname);   // tasks stay on this device; a fresh start drops the old listeners
+  const go = () => { ['cfg','key','linked','pending','rem'].forEach(k => lsSet(k, null)); location.replace(location.pathname); };
+  if (lsGet('rem')) remindersDrop().then(go); else go();   // tasks stay on this device; a fresh start drops the old listeners
 }
 function copyLink(b){
   const inp = document.getElementById('join-link');
@@ -909,7 +913,7 @@ function attach(){
       (remote ? S.archive.filter(e => !e.ex) : S.archive).forEach(e => SY.pending.push({p: 'archive/'+e.id, v: archDoc(e), id: 'w'+e.id}));
       savePending(); lsSet('linked', true);
     }
-    SY.ref = ref; SY.pending.forEach(send);
+    SY.ref = ref; SY.pending.forEach(send); remindersRefresh();
     ref.on('value', s2 => onRemote(s2.val()), dbError);
   }, dbError);
 }
@@ -948,7 +952,69 @@ function renderSync(){
       <label for="join-link">Open this link on the other device in Safari, then add it to the home screen. Anyone with this link can see and change the list.</label>
       <input id="join-link" class="txt mono" type="text" readonly value="${esc(joinLink())}">
       <button type="button" class="btn" data-action="copy-link">Copy link</button></div>
+    ${remindersBlock()}
     <div><button type="button" class="btn danger" data-action="sync-disconnect">Disconnect this device</button></div>`;
+}
+
+/* ---------- Reminders (round 3, version 0.6) ----------
+   Each task with a time gets two reminders on every day it occurs: 1 hour before and on time,
+   unless that day is already ticked. They come from a scheduled job in Firebase (functions/),
+   which reads the list and sends a web push to every device that switched reminders on here.
+   This device's subscription is kept at oncourse/<list key>/push/<device id> with its time zone.
+   On iPhone and iPad this works only in the app opened from the home screen, iOS 16.4 or later. */
+const VAPID_PUBLIC = '';   // public key of the reminder job; filled in at set-up (functions/REMINDERS.md)
+function devId(){ let d = lsGet('dev'); if (!d){ d = randomKey().slice(0, 12); lsSet('dev', d); } return d; }
+function pushReady(){ return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; }
+function standalone(){ return navigator.standalone === true || matchMedia('(display-mode: standalone)').matches; }
+const isApple = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+function b64u8(s){ s = s.replace(/-/g,'+').replace(/_/g,'/'); while (s.length%4) s += '='; return Uint8Array.from(atob(s), c => c.charCodeAt(0)); }
+function subDoc(sub){ const j = sub.toJSON(); return {endpoint: j.endpoint, keys: {p256dh: j.keys.p256dh, auth: j.keys.auth},
+  tz: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Madrid', at: Date.now()}; }
+let remMsg = '';
+function remindersBlock(){
+  const head = '<div class="block" id="rem-block"><p class="lab">Reminders on this device</p>';
+  const say = t => head + '<p class="note">' + t + '</p>' + (remMsg ? '<p class="err">' + esc(remMsg) + '</p>' : '') + '</div>';
+  if (!VAPID_PUBLIC) return say('Reminders are not set up yet.');
+  if (!pushReady()) return say(isApple() && !standalone() ? 'Add On Course to the home screen first, then open it from there to turn on reminders.' : 'This browser cannot show reminders.');
+  if (isApple() && !standalone()) return say('Open On Course from the home screen to turn on reminders.');
+  if (Notification.permission === 'denied') return say('Notifications are switched off for On Course. Turn them on in Settings, Notifications, On Course, then come back here.');
+  if (lsGet('rem')) return head + '<p class="note"><b>On.</b> Each task with a time: a reminder 1 hour before and on time. Ticked tasks stay quiet.</p>'
+    + (remMsg ? '<p class="err">' + esc(remMsg) + '</p>' : '') + '<button type="button" class="btn" data-action="rem-off">Turn off reminders</button></div>';
+  return head + '<p class="note">Get a reminder 1 hour before and on time for each task with a time.</p>'
+    + (remMsg ? '<p class="err">' + esc(remMsg) + '</p>' : '') + '<button type="button" class="btn primary" data-action="rem-on">Turn on reminders</button></div>';
+}
+function remindersOn(b){
+  remMsg = ''; b.disabled = true; b.textContent = 'Turning on…';
+  const fail = t => { remMsg = t; renderSync(); };
+  // Asked straight from the tap, as iOS requires.
+  Notification.requestPermission().then(p => {
+    if (p !== 'granted') return fail(p === 'denied' ? 'Notifications were not allowed.' : 'No answer, so reminders stay off.');
+    return navigator.serviceWorker.ready
+      .then(reg => reg.pushManager.getSubscription().then(s => s || reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: b64u8(VAPID_PUBLIC)})))
+      .then(sub => { if (!SY.ref) throw new Error('offline'); return SY.ref.child('push/' + devId()).set(subDoc(sub)); })
+      .then(() => { lsSet('rem', true); renderSync(); })
+      .catch(e => fail(e && e.message === 'offline' ? 'Connect to the internet, then try again.' : 'Could not turn on reminders (' + (e && (typeof e.code === 'string' ? e.code : e.name) || 'error') + ').'));
+  }, () => fail('Could not ask for notifications.'));
+}
+// Off on this device at once, also offline: the subscription is dropped here first, so no push can arrive;
+// removing the online record is tried for up to 2 seconds (the job also removes it when the push service says it is gone).
+function remindersDrop(){
+  const limit = p => Promise.race([p, new Promise(r => setTimeout(r, 2000))]).catch(() => {});
+  const unsub = pushReady() ? limit(navigator.serviceWorker.getRegistration().then(reg => reg && reg.pushManager.getSubscription()).then(s => s && s.unsubscribe())) : Promise.resolve();
+  return unsub.then(() => SY.ref ? limit(SY.ref.child('push/' + devId()).set(null)) : null);
+}
+function remindersOff(b){
+  remMsg = ''; b.disabled = true;
+  remindersDrop().then(() => { lsSet('rem', null); renderSync(); });
+}
+// On every start: keep the subscription and time zone up to date, or notice it was removed.
+function remindersRefresh(){
+  if (!lsGet('rem') || !VAPID_PUBLIC || !pushReady() || !SY.ref) return;
+  if (Notification.permission !== 'granted'){ SY.ref.child('push/' + devId()).set(null); lsSet('rem', null); return; }
+  navigator.serviceWorker.ready.then(reg => reg.pushManager.getSubscription()).then(sub => {
+    if (sub) return SY.ref.child('push/' + devId()).set(subDoc(sub));
+    lsSet('rem', null); SY.ref.child('push/' + devId()).set(null); renderSync();
+  }).catch(() => {});
 }
 
 (function syncBoot(){

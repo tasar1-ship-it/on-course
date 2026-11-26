@@ -5,6 +5,7 @@ var http = require('http'), fs = require('fs'), path = require('path');
 var chromium = require('playwright').chromium;
 var SITE = path.join(__dirname, '..'), SHOTS = path.join(__dirname, 'shots');
 var results = [];
+var SWV = fs.readFileSync(path.join(SITE, 'sw.js'), 'utf8').match(/var VERSION = '([^']+)'/)[1];   // the current offline cache name
 function ok(label, cond, detail) { results.push({ label: label, ok: !!cond, detail: detail }); }
 var TYPES = { html: 'text/html; charset=utf-8', js: 'application/javascript', json: 'application/json', png: 'image/png' };
 
@@ -38,7 +39,7 @@ var TYPES = { html: 'text/html; charset=utf-8', js: 'application/javascript', js
   await pg.evaluate(function () { return navigator.serviceWorker.ready; });
   await pg.reload(); await pg.waitForSelector('.task');
   ok('offline worker controls the page', await pg.evaluate(function () { return !!navigator.serviceWorker.controller; }));
-  var cached = await pg.evaluate(async function () { var c = await caches.open('on-course-v3'); return (await c.keys()).length; });
+  var cached = await pg.evaluate(async function (v) { var c = await caches.open(v); return (await c.keys()).length; }, SWV);
   ok('offline worker cached the 9 app files', cached === 9, cached);
   await ctx.setOffline(true);
   await pg.goto(BASE + '?j=someLinkCode'); await pg.waitForSelector('.task', { timeout: 5000 }).catch(function () {});

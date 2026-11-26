@@ -23,6 +23,11 @@
             }
           }
         },
+        "push": {
+          "$dev": {
+            ".validate": "newData.hasChildren(['endpoint', 'keys', 'tz']) && newData.child('endpoint').isString() && newData.child('endpoint').val().beginsWith('https://') && newData.child('endpoint').val().length <= 1000 && newData.child('tz').isString() && newData.child('tz').val().length <= 64 && newData.child('keys/p256dh').isString() && newData.child('keys/auth').isString()"
+          }
+        },
         "archive": {
           "$id": {
             ".validate": "newData.hasChildren(['title', 'cat', 'date']) && newData.child('title').isString() && newData.child('title').val().length <= 200 && newData.child('date').isString() && newData.child('date').val().matches(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/)"
