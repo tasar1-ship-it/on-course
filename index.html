@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- On Course, version 0.6 (26 November 2026): reminders 1 hour before and on time. Service worker: on-course-v4. -->
+<!-- On Course, version 0.6.1 (27 November 2026): reminders 1 hour before and on time; Sync says to join the list before reminders. Service worker: on-course-v6. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -944,12 +944,14 @@ function renderSync(){
         <label for="join-code">Paste the link or code from the first device</label>
         <input id="join-code" class="txt mono" type="text" autocomplete="off" autocapitalize="off" spellcheck="false">
         <button type="button" class="btn" data-action="sync-join">Join</button></div>
+      <div class="block" id="rem-hint"><p class="lab">Reminders on this device</p>
+        <p class="note">Join the list first: paste the link from the other device under Second device, then tap Join. Turn on reminders appears here once this device is synced.</p></div>
       <p class="err" id="sync-err" hidden></p>`;
     return;
   }
   body.innerHTML = `<p class="sstate" data-s="${s}">${esc(label)}<small>${esc(detail)}</small></p>
     <div class="block"><p class="lab">Link another device</p>
-      <label for="join-link">Open this link on the other device in Safari, then add it to the home screen. Anyone with this link can see and change the list.</label>
+      <label for="join-link">On a device that already has On Course on its home screen: open it there, tap Sync and paste this link under Second device. On a new device: open the link in Safari, then add it to the home screen. Anyone with this link can see and change the list.</label>
       <input id="join-link" class="txt mono" type="text" readonly value="${esc(joinLink())}">
       <button type="button" class="btn" data-action="copy-link">Copy link</button></div>
     ${remindersBlock()}
