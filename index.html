@@ -1,10 +1,10 @@
 <!doctype html>
-<!-- On Course, version 0.6.1 (27 November 2026): reminders 1 hour before and on time; Sync says to join the list before reminders. Service worker: on-course-v6. -->
+<!-- On Course, version 0.6.2 (13 December 2026): the task sheet has its own week arrows, so any future day can be picked (on a Sunday every later day is in next week). Service worker: on-course-v7. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="app-version" content="0.6">
+<meta name="app-version" content="0.6.2">
 <style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}[hidden]{display:none!important}</style>
 <title>On Course</title>
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -185,6 +185,12 @@ main{padding-block:18px 120px}
 .opt input:focus-visible + span{outline:3px solid var(--school);outline-offset:2px}
 .days .opt span{width:44px;justify-content:center;padding:6px 0;flex-direction:column;gap:0;line-height:1.1}
 .days .opt small{font-size:11px;font-weight:500;color:var(--muted)}
+.dayhead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.dayhead legend{margin:0;float:left}
+.sweek{display:flex;align-items:center;gap:6px}
+.sweek .iconbtn{width:36px;height:36px}
+.sweek .wk{font-size:13px;font-weight:600;color:var(--ink);min-width:92px;text-align:center}
+.days .opt.past span{opacity:.45}
 .row2{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end}
 .switch{display:flex;align-items:center;gap:10px;font-weight:600;cursor:pointer;min-height:44px}
 .switch input{width:22px;height:22px;accent-color:var(--sailing)}
@@ -291,7 +297,14 @@ textarea.txt{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:16px;r
       <div class="opts" id="cat-opts"></div>
     </fieldset>
     <fieldset>
-      <legend id="days-legend">Day</legend>
+      <div class="dayhead">
+        <legend id="days-legend">Day</legend>
+        <div class="sweek" id="sheet-week">
+          <button type="button" class="iconbtn" data-action="sheet-prev" aria-label="Earlier week"><svg viewBox="0 0 20 20"><path d="M12.5 4 6.5 10l6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          <span class="wk" id="sheet-wk" aria-live="polite"></span>
+          <button type="button" class="iconbtn" data-action="sheet-next" aria-label="Later week"><svg viewBox="0 0 20 20"><path d="m7.5 4 6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        </div>
+      </div>
       <div class="opts days" id="day-opts"></div>
     </fieldset>
     <div class="row2">
@@ -591,17 +604,49 @@ function openSheet(id){
   document.getElementById('task-repeat').checked = !!(t && t.weekdays);
   const cat = t ? t.cat : (S.filter!=='all' ? S.filter : 'school');
   document.getElementById('cat-'+cat).checked = true;
-  const W = parse(S.week);
-  document.getElementById('day-opts').innerHTML = DSHORT.map((n,i) => { const x = iso(addDays(W,i));
-    const on = t ? occurs(t,x) || (t.weekdays && t.weekdays.includes(i)) : (S.view==='day' ? x===S.sel : x===todayIso());
-    return `<label class="opt"><input type="checkbox" name="day" id="day-${i}" value="${i}"${on?' checked':''}><span>${n}<small>${addDays(W,i).getDate()}</small></span></label>`; }).join('');
-  updateDaysLegend();
+  // Version 0.6.2: the sheet keeps its own week and its own picked dates, so days in other weeks can be picked.
+  SH.week = S.week; SH.auto = null;
+  if (t){ SH.dates = new Set(t.dates||[]); SH.days = new Set(t.weekdays||[]);
+    // Editing a one-off task with no day in the week on screen: open on the week of its next (or first) day.
+    const wEnd = iso(addDays(parse(S.week),6)), ds = [...SH.dates].sort();
+    if (ds.length && !ds.some(x => x >= S.week && x <= wEnd)) SH.week = iso(monday(parse(ds.find(x => x >= todayIso()) || ds[0])));
+  }
+  else {
+    let first = S.view==='day' ? S.sel : todayIso();
+    const lastOfWeek = iso(addDays(parse(S.week),6));
+    if (first < todayIso() && todayIso() <= lastOfWeek) first = todayIso();
+    // On the last day of the week shown, open on the next week, where the days still to come are.
+    // Nothing is ticked there, so no day is chosen out of sight; he picks the day himself.
+    if (first === lastOfWeek && first === todayIso()){ SH.week = iso(addDays(parse(S.week),7)); SH.dates = new Set(); SH.days = new Set(); }
+    else { SH.dates = new Set([first]); SH.days = new Set([dow(parse(first))]); SH.auto = first; }
+  }
+  renderDayOpts();
   errEl.hidden = true; micSay('');
   delBtn.hidden = !t; delBtn.classList.remove('armed'); delBtn.textContent = 'Delete';
   scrim.hidden = false;
   if (!t) setTimeout(() => document.getElementById('task-title').focus(), 60);
 }
 function closeSheet(){ stopMic(); scrim.hidden = true; editing = null; }
+const SH = {week: null, dates: new Set(), days: new Set(), auto: null}; // auto: the day ticked for him when the sheet opened
+function weekRange(W){ const E = addDays(W,6); return W.getMonth()===E.getMonth() ? W.getDate()+'–'+E.getDate()+' '+MON[E.getMonth()] : W.getDate()+' '+MON[W.getMonth()]+' – '+E.getDate()+' '+MON[E.getMonth()]; }
+function renderDayOpts(){
+  const repeat = document.getElementById('task-repeat').checked, W = parse(SH.week), today = todayIso();
+  document.getElementById('day-opts').innerHTML = DSHORT.map((n,i) => { const x = iso(addDays(W,i));
+    const on = repeat ? SH.days.has(i) : SH.dates.has(x);
+    const past = !repeat && x < today;
+    return `<label class="opt${past?' past':''}"><input type="checkbox" name="day" id="day-${i}" value="${i}" data-date="${x}"${on?' checked':''}><span>${n}<small>${repeat?'':addDays(W,i).getDate()}</small></span></label>`; }).join('');
+  document.getElementById('sheet-week').hidden = repeat;
+  document.getElementById('sheet-wk').textContent = SH.week===iso(monday(new Date())) ? 'This week' : SH.week===iso(addDays(monday(new Date()),7)) ? 'Next week' : weekRange(W);
+  updateDaysLegend();
+}
+document.getElementById('day-opts').addEventListener('change', e => {
+  const inp = e.target; if (!inp || inp.name!=='day') return;
+  const set = document.getElementById('task-repeat').checked ? SH.days : SH.dates, key = document.getElementById('task-repeat').checked ? +inp.value : inp.dataset.date;
+  // The day ticked for him on opening drops out when his first own pick is a day in another week.
+  if (SH.auto && !document.getElementById('task-repeat').checked && inp.checked && monday(parse(key)).getTime() !== monday(parse(SH.auto)).getTime()) SH.dates.delete(SH.auto);
+  SH.auto = null;
+  if (inp.checked) set.add(key); else set.delete(key);
+});
 
 /* ---------- Voice dictation (version 0.4) ----------
    Uses the browser's speech recognition where it exists. Where it does not (or it fails),
@@ -634,25 +679,32 @@ micBtn.addEventListener('click', () => {
     micBtn.classList.add('on'); micBtn.setAttribute('aria-pressed','true'); micSay('Listening\u2026 say the task.');
   } catch(e){ rec = null; micKeyboard(); }
 });
-function updateDaysLegend(){ document.getElementById('days-legend').textContent = document.getElementById('task-repeat').checked ? 'Repeat on' : 'Day (this week)'; }
-document.getElementById('task-repeat').addEventListener('change', updateDaysLegend);
+function updateDaysLegend(){ document.getElementById('days-legend').textContent = document.getElementById('task-repeat').checked ? 'Repeat on' : 'Day'; }
+document.getElementById('task-repeat').addEventListener('change', () => {
+  // Carry the choice across when switching between one day and repeating.
+  if (document.getElementById('task-repeat').checked){ if (!SH.days.size) SH.dates.forEach(x => SH.days.add(dow(parse(x)))); }
+  else if (!SH.dates.size){ const W = parse(SH.week); SH.days.forEach(i => SH.dates.add(iso(addDays(W,i)))); }
+  renderDayOpts();
+});
 
 form.addEventListener('submit', e => {
   e.preventDefault();
   const title = document.getElementById('task-title').value.trim();
   const cat = (form.querySelector('input[name="cat"]:checked')||{}).value || 'other';
-  const idx = [...form.querySelectorAll('input[name="day"]:checked')].map(i => +i.value);
   const repeat = document.getElementById('task-repeat').checked;
+  const idx = repeat ? [...SH.days].sort((a,b)=>a-b) : [];
+  const picked = repeat ? [] : [...SH.dates].sort();
   const time = document.getElementById('task-time').value;
   if (!title){ errEl.textContent = 'Write what needs doing first.'; errEl.hidden = false; return; }
-  if (!idx.length){ errEl.textContent = 'Pick at least one day.'; errEl.hidden = false; return; }
-  const W = parse(S.week), weekDates = DSHORT.map((_,i) => iso(addDays(W,i)));
+  if (repeat ? !idx.length : !picked.length){ errEl.textContent = 'Pick at least one day.'; errEl.hidden = false; return; }
   let t = editing ? S.tasks.find(x => x.id===editing) : null;
   if (!t){ t = {id:'t'+Date.now().toString(36)+Math.random().toString(36).slice(2,6), done:{}, arch:{}}; S.tasks.push(t); }
   t.title = title; t.cat = cat; t.time = time;
   if (repeat){ t.from = (t.weekdays && t.from) ? t.from : S.week; t.weekdays = idx; t.dates = null; }
-  else { const keep = (t.dates||[]).filter(x => !weekDates.includes(x)); t.dates = keep.concat(idx.map(i => weekDates[i])); t.weekdays = null; }
+  else { t.dates = picked; t.weekdays = null; }
   op('tasks/'+t.id, taskDoc(t));
+  // A one-off task saved only for days outside the week on screen: show its first day, so it does not seem lost.
+  if (!repeat){ const wEnd = iso(addDays(parse(S.week),6)); if (!picked.some(x => x >= S.week && x <= wEnd)){ S.sel = picked.find(x => x >= todayIso()) || picked[0]; S.week = iso(monday(parse(S.sel))); } }
   save(); closeSheet(); render();
 });
 delBtn.addEventListener('click', () => {
@@ -731,6 +783,7 @@ document.addEventListener('click', e => {
   else if (a==='edit') openSheet(b.dataset.id);
   else if (a==='add') openSheet(null);
   else if (a==='close') closeSheet();
+  else if (a==='sheet-prev' || a==='sheet-next'){ SH.week = iso(addDays(parse(SH.week), a==='sheet-prev' ? -7 : 7)); renderDayOpts(); }
   else if (a==='pick'){ S.sel = b.dataset.date; render(); }
   else if (a==='open-day'){ S.sel = b.dataset.date; S.view = 'day'; save(); render(); window.scrollTo(0,0); }
   else if (a==='view'){ S.view = b.dataset.view; save(); render(); }
