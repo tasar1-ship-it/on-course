@@ -1,10 +1,10 @@
 <!doctype html>
-<!-- On Course, version 0.6.2 (13 December 2026): the task sheet has its own week arrows, so any future day can be picked (on a Sunday every later day is in next week). Service worker: on-course-v7. -->
+<!-- On Course, version 0.7 (15 December 2026): school subjects, Test and Project tags with a Coming up countdown, a streak of cleared days and a short finish burst. Service worker: on-course-v8. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="app-version" content="0.6.2">
+<meta name="app-version" content="0.7">
 <style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}[hidden]{display:none!important}</style>
 <title>On Course</title>
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -255,6 +255,36 @@ textarea.txt{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:16px;r
 @keyframes mic{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb,var(--bad) 45%,transparent)}50%{box-shadow:0 0 0 8px transparent}}
 .mic-hint{margin:8px 0 0;font-size:14px;color:var(--muted)}
 
+/* School subjects, tests and projects, streak, finish burst (version 0.7) */
+.t-meta .subj{--h:var(--school);padding:1px 8px;border-radius:99px;background:color-mix(in srgb,var(--h) 15%,transparent);color:color-mix(in srgb,var(--h) 75%,var(--ink));font-weight:600}
+.t-meta .kd{padding:1px 7px;border-radius:6px;font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;border:1.5px solid currentColor}
+.t-meta .kd-test{color:var(--bad)} .t-meta .kd-proj{color:var(--other)}
+.task.is-done .t-meta .kd{opacity:.6}
+#school-extra{display:grid;gap:12px;padding:12px;border-radius:14px;background:color-mix(in srgb,var(--school) 7%,transparent)}
+#school-extra .lab{margin:0}
+.sugg{display:flex;flex-wrap:wrap;gap:6px}
+.sugg button{--h:var(--school);border:1px solid color-mix(in srgb,var(--h) 45%,transparent);background:var(--surface);color:color-mix(in srgb,var(--h) 75%,var(--ink));border-radius:99px;padding:6px 12px;min-height:36px;font-weight:600;font-size:14px;cursor:pointer}
+.soon{padding:14px 16px;display:grid;gap:10px}
+.soon ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.soon li button{width:100%;display:flex;align-items:center;gap:12px;border:1px solid var(--line);background:none;border-radius:12px;padding:8px 12px;text-align:left;cursor:pointer;min-height:52px}
+.soon .cd{flex:none;width:46px;text-align:center;font-family:var(--display);font-weight:700;font-size:24px;line-height:1;font-variant-numeric:tabular-nums}
+.soon .cd small{display:block;font-family:var(--body);font-size:10px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.soon .cd.near{color:var(--bad)}
+.soon .st{flex:1;min-width:0;display:grid;gap:2px}
+.soon .st b{font-weight:600;overflow-wrap:anywhere}
+.soon .st > span{font-size:13px;color:var(--muted);display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+/* iPhone: Coming up sits under the task list, so today's tasks stay at the top; iPad: in the side column. */
+.soon-side{display:none}
+@media (min-width:860px){.soon-side{display:grid}.soon-main{display:none}}
+.streak{margin:10px 0 0;display:flex;align-items:center;gap:8px;font-size:14px;color:var(--muted)}
+.streak svg{width:20px;height:20px;flex:none;color:var(--track)}
+.streak.on svg{color:var(--other)}
+.streak b{color:var(--ink);font-weight:700}
+.progress{position:relative}
+.burst{position:absolute;left:50%;top:40%;width:0;height:0;pointer-events:none;z-index:2}
+.burst i{position:absolute;width:8px;height:12px;border-radius:2px;background:var(--k);animation:burst 1.3s cubic-bezier(.15,.7,.3,1) forwards}
+@keyframes burst{0%{transform:translate(0,0) rotate(0);opacity:1}70%{opacity:1}100%{transform:translate(var(--x),var(--y)) rotate(var(--r));opacity:0}}
+
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -296,6 +326,17 @@ textarea.txt{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:16px;r
       <legend>Area</legend>
       <div class="opts" id="cat-opts"></div>
     </fieldset>
+    <div id="school-extra">
+      <div>
+        <label class="lab" for="task-subj" style="display:block">Subject (optional)</label>
+        <input class="txt" id="task-subj" type="text" maxlength="30" autocomplete="off" placeholder="e.g. Maths">
+        <div class="sugg" id="subj-sugg" style="margin-top:8px"></div>
+      </div>
+      <fieldset>
+        <legend>Kind</legend>
+        <div class="opts" id="kind-opts"></div>
+      </fieldset>
+    </div>
     <fieldset>
       <div class="dayhead">
         <legend id="days-legend">Day</legend>
@@ -368,6 +409,14 @@ const ICON = {
   other:'<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="3" width="5.5" height="5.5" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="11.5" y="3" width="5.5" height="5.5" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="3" y="11.5" width="5.5" height="5.5" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="11.5" y="11.5" width="5.5" height="5.5" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>'
 };
 const CATS = [['school','School'],['sailing','Sailing'],['other','Other']];
+// Version 0.7: a School task can carry a subject (free text) and a kind. A test or project is a task on its own date.
+const KINDS = [['hw','Homework'],['test','Test'],['proj','Project']];
+const KIND_KEYS = KINDS.map(k => k[0]);
+const SUBJ_COL = ['#3554D1','#0A8585','#C9721C','#B0388F','#4F8A1B','#7A4FD6','#C2272D','#1F7FB8'];
+const subjCol = s => { let h = 0; for (const ch of String(s).toLowerCase()) h = (h*31 + ch.charCodeAt(0)) >>> 0; return SUBJ_COL[h % SUBJ_COL.length]; };
+const subjTag = s => s ? `<span class="subj" style="--h:${subjCol(s)}">${esc(s)}</span>` : '';
+const kindTag = k => k==='test' ? '<span class="kd kd-test">Test</span>' : k==='proj' ? '<span class="kd kd-proj">Project</span>' : '';
+const FLAME = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.2c.6 2.6 4.8 5 4.8 9.3a4.8 4.8 0 0 1-9.6 0c0-2 1-3.3 2.1-4.3.1 1.5.8 2.5 1.8 2.9-.4-2.8.2-5.6.9-7.9z" fill="currentColor"/></svg>';
 const CHECK = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const DOTS = '<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="4.5" cy="10" r="1.7" fill="currentColor"/><circle cx="10" cy="10" r="1.7" fill="currentColor"/><circle cx="15.5" cy="10" r="1.7" fill="currentColor"/></svg>';
 const DSHORT = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
@@ -406,16 +455,19 @@ function seed(){
   const T = [
     {title:'Pack school bag for tomorrow',cat:'school',weekdays:[0,1,2,3,6],time:'20:00'},
     {title:'Homework session',cat:'school',weekdays:[0,1,2,3],time:'17:30'},
-    {title:'Maths worksheet, page 42',cat:'school',dates:[d(1)]},
-    {title:'Revise Spanish vocab for Thursday test',cat:'school',dates:[d(2)]},
-    {title:'Science poster: find three pictures',cat:'school',dates:[d(6)]},
+    {title:'Maths worksheet, page 42',cat:'school',subj:'Maths',kind:'hw',dates:[d(1)]},
+    {title:'Revise Spanish vocab',cat:'school',subj:'Spanish',kind:'hw',dates:[d(2)]},
+    {title:'Science poster: find three pictures',cat:'school',subj:'Science',kind:'proj',dates:[d(6)]},
     {title:'Training: pack wetsuit, buoyancy aid, water',cat:'sailing',weekdays:[2,5],time:'15:30'},
     {title:'Rinse and hang up wetsuit',cat:'sailing',weekdays:[2,5]},
     {title:'Check sail battens and rig',cat:'sailing',dates:[d(4)]},
     {title:'Training notes: what worked at the starts',cat:'sailing',dates:[d(6)]},
     {title:'Read for 20 minutes',cat:'other',weekdays:[0,1,2,3,4,5,6],time:'21:00'},
     {title:'Tidy desk',cat:'other',dates:[d(6)]},
-    {title:'Charge iPad and headphones',cat:'other',dates:[d(6)]}
+    {title:'Charge iPad and headphones',cat:'other',dates:[d(6)]},
+    // Version 0.7 examples go last, so the tick pattern of the older examples (and their tests) stays the same.
+    {title:'Spanish vocab test',cat:'school',subj:'Spanish',kind:'test',dates:[d(3)]},
+    {title:'English book report',cat:'school',subj:'English',kind:'proj',dates:[d(9)]}
   ];
   const today = todayIso(); let k = 0;
   return T.map((t,i) => {
@@ -490,6 +542,7 @@ function filterChips(pairs){
 function taskRow(t, ds){
   const done = !!t.done[ds];
   const meta = [`<span class="cat">${ICON[t.cat]}${CATS.find(c=>c[0]===t.cat)[1]}</span>`];
+  if (t.cat==='school'){ if (t.subj) meta.push(subjTag(t.subj)); if (t.kind && t.kind!=='hw') meta.push(kindTag(t.kind)); }
   if (t.time) meta.push(`<span class="tm">${esc(t.time)}</span>`);
   if (t.weekdays) meta.push(`<span>${repeatText(t.weekdays)}</span>`);
   return `<li class="task${done?' is-done':''}" data-cat="${t.cat}">
@@ -504,6 +557,44 @@ const passFilter = t => S.filter==='all' || t.cat===S.filter;
 function relName(ds){ const t = todayIso(); if (ds===t) return 'Today'; if (ds===iso(addDays(new Date(),1))) return 'Tomorrow'; if (ds===iso(addDays(new Date(),-1))) return 'Yesterday'; return DLONG[dow(parse(ds))]; }
 function hasExamples(){ return S.tasks.some(t => t.ex); }
 function banner(){ return hasExamples() ? '<div class="banner"><span>These are example tasks so you can try it out.</span><button data-action="clear-ex">Clear examples</button></div>' : ''; }
+
+/* Streak (version 0.7): days in a row with every planned task ticked. A day with nothing planned
+   neither counts nor breaks it; today only adds once it is cleared, so an unfinished today never
+   breaks it. Example tasks do not count, so a fresh install starts at 0. Looks back 400 days. */
+function streak(){
+  const own = S.tasks.filter(t => !t.ex); if (!own.length) return {cur:0, best:0};
+  const today = todayIso(); let run = 0, best = 0;
+  for (let n = 400; n >= 0; n--){
+    const ds = iso(addDays(new Date(), -n)), list = own.filter(t => occurs(t, ds));
+    if (!list.length) continue;
+    const all = list.every(t => t.done[ds]);
+    if (ds === today){ if (all) run++; }
+    else run = all ? run + 1 : 0;
+    if (run > best) best = run;
+  }
+  return {cur: run, best};
+}
+function streakLine(){
+  const {cur, best} = streak();
+  if (!cur) return `<p class="streak">${FLAME}<span>${hasExamples() ? 'Streaks count your own tasks, not the examples.' : 'Clear a whole day to start a streak.'}${best ? ' Best so far: '+best+(best===1?' day':' days')+'.' : ''}</span></p>`;
+  return `<p class="streak on">${FLAME}<span><b>${cur}-day streak</b>${best > cur ? ' · best '+best : cur > 1 ? ' · your best' : ''}</span></p>`;
+}
+/* Coming up (version 0.7): tests and projects in the next four weeks that are not ticked yet. */
+function comingUp(){
+  const today = todayIso(), end = iso(addDays(new Date(), 28)), out = [];
+  S.tasks.forEach(t => { if (t.cat!=='school' || !(t.kind==='test' || t.kind==='proj') || t.weekdays) return;
+    (t.dates||[]).forEach(ds => { if (ds >= today && ds <= end && !t.done[ds]) out.push({t, ds}); }); });
+  return out.sort((a,b) => a.ds < b.ds ? -1 : a.ds > b.ds ? 1 : 0).slice(0, 4);
+}
+function soonCard(where){
+  const items = comingUp(); if (!items.length) return '';
+  const now = parse(todayIso());
+  return `<section class="card soon${where ? ' soon-'+where : ''}" aria-label="Coming up"><p class="eyebrow">Coming up: tests and projects</p><ul>` + items.map(({t, ds}) => {
+    const n = Math.round((parse(ds) - now) / 86400000), d = parse(ds);
+    const cd = n===0 ? `<span class="cd near">!<small>today</small></span>` : `<span class="cd${n<=2?' near':''}">${n}<small>${n===1?'day':'days'}</small></span>`;
+    return `<li><button data-action="open-day" data-date="${ds}" aria-label="${esc(t.title)}, ${n===0?'today':n===1?'tomorrow':'in '+n+' days'}">${cd}<span class="st"><b>${esc(t.title)}</b><span class="t-meta">${subjTag(t.subj)}${kindTag(t.kind)}<span>${n===1?'Tomorrow':DSHORT[dow(d)]+' '+d.getDate()+' '+MON[d.getMonth()]}</span></span></span></button></li>`;
+  }).join('') + '</ul></section>';
+}
 
 function renderDay(){
   const ds = S.sel, d = parse(ds), pairs = pairsOn(ds), s = stats(pairs);
@@ -536,14 +627,17 @@ function renderDay(){
         </div>
         ${bar(s,'Done today')}
         <p class="p-msg">${msg}</p>
+        ${streakLine()}
         ${catRows(s)}
       </section>
+      ${soonCard('side')}
     </aside>
     <section class="list-col">
       ${banner()}
       ${filterChips(pairs.filter(p => !isArch(p.t, ds)))}
       ${tidyRow()}
       ${list}
+      ${soonCard('main')}
     </section>
   </div>`;
 }
@@ -571,9 +665,11 @@ function renderWeek(){
           <div class="big">${s.done}<small>/${s.total}</small></div>
         </div>
         ${bar(s,'Done this week')}
+        ${streakLine()}
       </div>
       ${catRows(s)}
     </section>
+    ${soonCard()}
     ${banner()}
     ${filterChips(all.filter(p => !isArch(p.t, p.ds)))}
     ${tidyRow()}
@@ -594,6 +690,17 @@ const scrim = document.getElementById('scrim'), form = document.getElementById('
 const delBtn = document.getElementById('del-btn'), errEl = document.getElementById('form-err');
 let editing = null;
 document.getElementById('cat-opts').innerHTML = CATS.map(([c,l]) => `<label class="opt" data-cat="${c}"><input type="radio" name="cat" id="cat-${c}" value="${c}"><span>${ICON[c]}${l}</span></label>`).join('');
+document.getElementById('kind-opts').innerHTML = KINDS.map(([k,l]) => `<label class="opt" data-cat="school"><input type="radio" name="kind" id="kind-${k}" value="${k}"><span>${l}</span></label>`).join('');
+const schoolExtra = document.getElementById('school-extra');
+function showSchoolExtra(){ schoolExtra.hidden = (form.querySelector('input[name="cat"]:checked')||{}).value !== 'school'; }
+document.getElementById('cat-opts').addEventListener('change', showSchoolExtra);
+// Subject suggestions: the subjects already used, most used first, so his own list builds up by itself.
+function renderSubjSugg(){
+  const count = {};
+  S.tasks.forEach(t => { if (t.cat==='school' && t.subj){ const k = t.subj.trim(); count[k] = (count[k]||0) + 1; } });
+  const list = Object.keys(count).sort((a,b) => count[b]-count[a] || a.localeCompare(b)).slice(0, 10);
+  document.getElementById('subj-sugg').innerHTML = list.map(s => `<button type="button" data-action="subj-pick" data-s="${esc(s)}" style="--h:${subjCol(s)}">${esc(s)}</button>`).join('');
+}
 
 function openSheet(id){
   const t = id ? S.tasks.find(x => x.id===id) : null;
@@ -604,6 +711,9 @@ function openSheet(id){
   document.getElementById('task-repeat').checked = !!(t && t.weekdays);
   const cat = t ? t.cat : (S.filter!=='all' ? S.filter : 'school');
   document.getElementById('cat-'+cat).checked = true;
+  document.getElementById('task-subj').value = t && t.subj ? t.subj : '';
+  document.getElementById('kind-'+(t && KIND_KEYS.includes(t.kind) ? t.kind : 'hw')).checked = true;
+  renderSubjSugg(); showSchoolExtra();
   // Version 0.6.2: the sheet keeps its own week and its own picked dates, so days in other weeks can be picked.
   SH.week = S.week; SH.auto = null;
   if (t){ SH.dates = new Set(t.dates||[]); SH.days = new Set(t.weekdays||[]);
@@ -700,6 +810,8 @@ form.addEventListener('submit', e => {
   let t = editing ? S.tasks.find(x => x.id===editing) : null;
   if (!t){ t = {id:'t'+Date.now().toString(36)+Math.random().toString(36).slice(2,6), done:{}, arch:{}}; S.tasks.push(t); }
   t.title = title; t.cat = cat; t.time = time;
+  if (cat==='school'){ t.subj = document.getElementById('task-subj').value.trim().slice(0,30); t.kind = (form.querySelector('input[name="kind"]:checked')||{}).value || 'hw'; }
+  else { delete t.subj; delete t.kind; }
   if (repeat){ t.from = (t.weekdays && t.from) ? t.from : S.week; t.weekdays = idx; t.dates = null; }
   else { t.dates = picked; t.weekdays = null; }
   op('tasks/'+t.id, taskDoc(t));
@@ -721,7 +833,7 @@ document.addEventListener('keydown', e => { if (e.key!=='Escape') return; if (!s
    its own copy of the title, area and date, so the history stays even if the task is deleted later. */
 const archScrim = document.getElementById('archive-scrim');
 archScrim.addEventListener('click', e => { if (e.target===archScrim) archScrim.hidden = true; });
-const archDoc = e => { const d = {task: e.task, title: e.title, cat: e.cat, date: e.date, at: e.at}; if (e.ex) d.ex = true; return d; };
+const archDoc = e => { const d = {task: e.task, title: e.title, cat: e.cat, date: e.date, at: e.at}; if (e.subj) d.subj = e.subj; if (e.ex) d.ex = true; return d; };
 let toastTimer = null;
 function toast(text, label, fn){
   const el = document.getElementById('toast'), btn = document.getElementById('toast-btn');
@@ -735,6 +847,7 @@ function cleanUp(){
   items.forEach(({t, ds}, i) => {
     t.arch[ds] = true; op('arch/'+t.id+'/'+ds, true);
     const e = {id: 'a' + at.toString(36) + i.toString(36) + Math.random().toString(36).slice(2,5), task: t.id, title: t.title, cat: t.cat, date: ds, at};
+    if (t.cat==='school' && t.subj) e.subj = t.subj;
     if (t.ex) e.ex = true;
     S.archive.push(e); op('archive/'+e.id, archDoc(e)); added.push(e);
   });
@@ -761,12 +874,26 @@ function renderArchive(){
     `<h3 class="adate">${longDate(ds)}</h3><ul class="alist">` + byDate[ds].map(e => {
       const can = S.tasks.some(t => t.id===e.task);
       const area = (CATS.find(c => c[0]===e.cat) || CATS[2])[1];
-      return `<li data-cat="${esc(e.cat)}"><span class="abox">${CHECK}</span><span class="atitle">${esc(e.title)}<small>${area}</small></span>${can ? `<button class="aback" data-action="arch-back" data-id="${esc(e.id)}">Put back</button>` : ''}</li>`;
+      return `<li data-cat="${esc(e.cat)}"><span class="abox">${CHECK}</span><span class="atitle">${esc(e.title)}<small>${area}${e.subj ? ' · '+esc(e.subj) : ''}</small></span>${can ? `<button class="aback" data-action="arch-back" data-id="${esc(e.id)}">Put back</button>` : ''}</li>`;
     }).join('') + '</ul>').join('');
 }
 
 /* ---------- Actions ---------- */
-function celebrate(){ const c = document.getElementById('pcard'); if (c){ c.classList.remove('pop'); void c.offsetWidth; c.classList.add('pop'); } }
+function celebrate(){
+  const c = document.getElementById('pcard'); if (!c) return;
+  c.classList.remove('pop'); void c.offsetWidth; c.classList.add('pop');
+  // Version 0.7: a short burst of the area colours when a day or week is cleared (none with Reduce Motion).
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const cols = ['var(--school)','var(--sailing)','var(--other)','#B0388F','#7A4FD6'];
+  const b = document.createElement('div'); b.className = 'burst'; b.setAttribute('aria-hidden','true');
+  for (let i = 0; i < 34; i++){
+    const a = Math.random()*Math.PI*2, r = 70 + Math.random()*110;
+    const p = document.createElement('i');
+    p.style.cssText = `--k:${cols[i%cols.length]};--x:${(Math.cos(a)*r).toFixed(0)}px;--y:${(Math.sin(a)*r*0.7 + 40).toFixed(0)}px;--r:${(Math.random()*540-270).toFixed(0)}deg;animation-delay:${(Math.random()*0.12).toFixed(2)}s`;
+    b.appendChild(p);
+  }
+  c.appendChild(b); setTimeout(() => b.remove(), 1600);
+}
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-action]'); if (!b) return;
   const a = b.dataset.action;
@@ -785,7 +912,8 @@ document.addEventListener('click', e => {
   else if (a==='close') closeSheet();
   else if (a==='sheet-prev' || a==='sheet-next'){ SH.week = iso(addDays(parse(SH.week), a==='sheet-prev' ? -7 : 7)); renderDayOpts(); }
   else if (a==='pick'){ S.sel = b.dataset.date; render(); }
-  else if (a==='open-day'){ S.sel = b.dataset.date; S.view = 'day'; save(); render(); window.scrollTo(0,0); }
+  else if (a==='open-day'){ S.sel = b.dataset.date; S.week = iso(monday(parse(S.sel))); S.view = 'day'; save(); render(); window.scrollTo(0,0); }
+  else if (a==='subj-pick'){ document.getElementById('task-subj').value = b.dataset.s; }
   else if (a==='view'){ S.view = b.dataset.view; save(); render(); }
   else if (a==='filter'){ S.filter = b.dataset.f; save(); render(); }
   else if (a==='prev' || a==='next'){
@@ -835,6 +963,8 @@ const CAT_KEYS = CATS.map(c => c[0]);
 function taskDoc(t){
   const d = {title: t.title, cat: t.cat, time: t.time||''};
   if (t.weekdays){ d.weekdays = t.weekdays; d.from = t.from; } else d.dates = t.dates||[];
+  if (t.cat==='school' && t.subj) d.subj = t.subj;
+  if (t.cat==='school' && t.kind) d.kind = t.kind;
   if (t.ex) d.ex = true;
   return d;
 }
@@ -872,6 +1002,7 @@ function fromDoc(id, d, done, arch){
   const wd = d.weekdays ? Object.values(d.weekdays).map(Number) : null;
   return {id, title: String(d.title||''), cat: CAT_KEYS.includes(d.cat) ? d.cat : 'other', time: d.time||'',
     weekdays: wd, from: wd ? (d.from||S.week) : undefined, dates: wd ? null : (d.dates ? Object.values(d.dates) : []),
+    subj: typeof d.subj==='string' ? d.subj.slice(0,30) : '', kind: KIND_KEYS.includes(d.kind) ? d.kind : '',
     ex: !!d.ex, done: Object.assign({}, done||{}), arch: Object.assign({}, arch||{})};
 }
 function onRemote(val){

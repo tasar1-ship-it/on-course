@@ -113,6 +113,19 @@ async function until(fn, ms) { var t = Date.now(); while (Date.now() - t < (ms |
   ok('a task added on the iPad reaches the iPhone', await until(async function () { return (await titles(A)).indexOf('Return library book') >= 0; }));
   await B.click('.list-col .task:has-text("Return library book") .edit'); await B.click('#del-btn'); await B.click('#del-btn');
   ok('a task deleted on the iPad disappears on the iPhone', await until(async function () { return (await titles(A)).indexOf('Return library book') < 0; }));
+  /* 5a. Subject and kind (version 0.7) survive the trip and an edit on the other device */
+  await B.click('.fab'); await B.fill('#task-title', 'Fractions test'); await B.check('#cat-school');
+  await B.fill('#task-subj', 'Maths'); await B.check('#kind-test'); await B.click('#task-form button[type=submit]');
+  var findT = function (title) { var ts = remote(key).tasks || {}; return Object.keys(ts).map(function (k) { return ts[k]; }).filter(function (t) { return t.title === title; })[0]; };
+  ok('subject and kind are saved online', await until(async function () { var t = findT('Fractions test'); return t && t.subj === 'Maths' && t.kind === 'test'; }), JSON.stringify(findT('Fractions test')));
+  ok('the iPhone shows the subject and the Test badge', await until(async function () { return (await A.$$('.list-col .task:has-text("Fractions test") .subj:has-text("Maths")')).length === 1 && (await A.$$('.list-col .task:has-text("Fractions test") .kd-test')).length === 1; }));
+  await A.click('.list-col .task:has-text("Fractions test") .edit'); await A.fill('#task-title', 'Fractions test, chapter 4'); await A.click('#task-form button[type=submit]');
+  ok('an edit on the iPhone keeps subject and kind', await until(async function () { var t = findT('Fractions test, chapter 4'); return t && t.subj === 'Maths' && t.kind === 'test'; }), JSON.stringify(findT('Fractions test, chapter 4')));
+  ok('the iPad still shows the subject after the iPhone edit', await until(async function () { return (await B.$$('.list-col .task:has-text("chapter 4") .subj')).length === 1; }));
+  await B.click('.list-col .task:has-text("chapter 4") .edit'); await B.check('#cat-other'); await B.click('#task-form button[type=submit]');
+  ok('moving it out of School drops subject and kind', await until(async function () { var t = findT('Fractions test, chapter 4'); return t && t.cat === 'other' && !t.subj && !t.kind; }));
+  await B.click('.list-col .task:has-text("chapter 4") .edit'); await B.click('#del-btn'); await B.click('#del-btn');
+  await until(async function () { return !findT('Fractions test, chapter 4'); });
   await B.screenshot({ path: path.join(SHOTS, '2-ipad-synced.png') });
 
   /* 5b. Clean up and Archive (version 0.5) */
