@@ -1,10 +1,10 @@
 <!doctype html>
-<!-- On Course, version 0.7 (15 December 2026): school subjects, Test and Project tags with a Coming up countdown, a streak of cleared days and a short finish burst. Service worker: on-course-v8. -->
+<!-- On Course, version 0.8 (17 December 2026): a picture (a homework screenshot) can be attached to a task and syncs to the other device; kept in its own database node ocpics/. Version 0.7: school subjects, Test and Project tags with a Coming up countdown, a streak of cleared days and a short finish burst. Service worker: on-course-v9. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="app-version" content="0.7">
+<meta name="app-version" content="0.8">
 <style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}[hidden]{display:none!important}</style>
 <title>On Course</title>
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -249,6 +249,18 @@ textarea.txt{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:16px;r
 /* Voice dictation (version 0.4) */
 .titlerow{display:flex;gap:8px}
 .titlerow .txt{flex:1;min-width:0}
+.picblock{display:grid;gap:8px}.picblock .lab{margin:0}
+.picbtns,.picprev{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.picprev img{width:96px;height:96px;object-fit:cover;object-position:top;border-radius:10px;border:1px solid var(--line);background:var(--bg)}
+.picnote{max-width:none;margin:0;font-size:13.5px}
+.picbtn{width:42px;flex:none;border:0;background:none;color:var(--sailing);cursor:pointer;display:grid;place-items:center}
+.picbtn svg{width:21px;height:21px}
+.picview{z-index:25;align-items:stretch}
+.picwin{background:var(--surface);width:100%;max-width:900px;height:100%;display:flex;flex-direction:column;padding:max(12px,env(safe-area-inset-top,0px)) max(14px,env(safe-area-inset-right,0px)) max(12px,env(safe-area-inset-bottom,0px)) max(14px,env(safe-area-inset-left,0px))}
+.pichead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}
+.pichead h2{margin:0;font-family:var(--display);font-size:24px;text-transform:uppercase;letter-spacing:.02em}
+.picscroll{flex:1;overflow:auto;-webkit-overflow-scrolling:touch}
+.picscroll img{display:block;width:100%;height:auto;border-radius:8px}
 .micbtn{width:52px;flex:none;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);display:grid;place-items:center;cursor:pointer}
 .micbtn svg{width:24px;height:24px}
 .micbtn.on{background:var(--bad);border-color:var(--bad);color:#fff;animation:mic 1.2s ease-in-out infinite}
@@ -356,6 +368,19 @@ textarea.txt{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:16px;r
         <p class="note small" id="time-note">With a time: a reminder 1 hour before and on time.</p>
       </div>
     </div>
+    <div class="picblock" id="pic-block">
+      <span class="lab">Picture (optional)</span>
+      <div class="picprev" id="pic-prev" hidden>
+        <img id="pic-thumb" alt="Attached picture">
+        <button type="button" class="btn" data-action="pic-remove">Remove</button>
+      </div>
+      <div class="picbtns">
+        <button type="button" class="btn" data-action="pic-choose">Choose picture</button>
+        <button type="button" class="btn" data-action="pic-paste" id="pic-paste" hidden>Paste picture</button>
+      </div>
+      <input type="file" id="pic-file" accept="image/*" hidden>
+      <p class="note small picnote" id="pic-note" role="status" hidden></p>
+    </div>
     <p class="err" id="form-err" hidden></p>
     <div class="actions">
       <button type="button" class="btn danger" id="del-btn" hidden>Delete</button>
@@ -364,6 +389,13 @@ textarea.txt{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:16px;r
       <button type="submit" class="btn primary">Save</button>
     </div>
   </form>
+</div>
+
+<div class="scrim picview" id="pic-scrim" hidden>
+  <div class="picwin" id="pic-win" role="dialog" aria-modal="true" aria-labelledby="pic-title">
+    <div class="pichead"><h2 id="pic-title">Picture</h2><button type="button" class="btn" id="pic-close" data-action="pic-close">Close</button></div>
+    <div class="picscroll"><img id="pic-full" alt="Attached picture"><p class="note" id="pic-msg" role="status" hidden></p></div>
+  </div>
 </div>
 
 <div class="scrim" id="archive-scrim" hidden>
@@ -419,6 +451,7 @@ const kindTag = k => k==='test' ? '<span class="kd kd-test">Test</span>' : k==='
 const FLAME = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.2c.6 2.6 4.8 5 4.8 9.3a4.8 4.8 0 0 1-9.6 0c0-2 1-3.3 2.1-4.3.1 1.5.8 2.5 1.8 2.9-.4-2.8.2-5.6.9-7.9z" fill="currentColor"/></svg>';
 const CHECK = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const DOTS = '<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="4.5" cy="10" r="1.7" fill="currentColor"/><circle cx="10" cy="10" r="1.7" fill="currentColor"/><circle cx="15.5" cy="10" r="1.7" fill="currentColor"/></svg>';
+const ICON_PIC = '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="3.5" width="15" height="13" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="7" cy="8" r="1.4" fill="currentColor"/><path d="m3.5 15 4.2-4 3 2.6 2.3-2.2 3.5 3.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const DSHORT = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
 const DLONG = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
 const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
@@ -550,6 +583,7 @@ function taskRow(t, ds){
       <span class="box">${CHECK}</span>
       <span class="t-main"><span class="t-title">${esc(t.title)}</span><span class="t-meta">${meta.join('')}</span></span>
     </button>
+    ${t.pic ? `<button class="picbtn" data-action="pic-view" data-id="${t.id}" aria-label="Show the picture for ${esc(t.title)}">${ICON_PIC}</button>` : ''}
     <button class="edit" data-action="edit" data-id="${t.id}" aria-label="Edit ${esc(t.title)}">${DOTS}</button>
   </li>`;
 }
@@ -689,6 +723,139 @@ function render(){
 const scrim = document.getElementById('scrim'), form = document.getElementById('task-form');
 const delBtn = document.getElementById('del-btn'), errEl = document.getElementById('form-err');
 let editing = null;
+
+/* ---------- Pictures (version 0.8) ----------
+   A task can carry one picture (a screenshot of the homework). The picture itself lives in its own
+   database node, ocpics/<list key>/<task id> = {d: data URL, at}, never under oncourse/ (the reminder job
+   reads all of oncourse every minute). The task only carries the marker pic = at, so the other device
+   knows when to fetch it. Each device keeps its pictures in IndexedDB and fetches one only when the
+   marker differs from what it already has. */
+const PIC_MAX = 300000, PIC_SIDE = 1400;
+const PIC = {};          // task id -> {d, at}: memory copy of the IndexedDB records
+const PICBUSY = {};      // task id -> true while a fetch is running
+const SHP = {d: null, removed: false};   // the picture chosen in the open sheet, kept only on Save
+let picDb = null, picShowing = null;
+function idb(){
+  if (!picDb) picDb = new Promise(res => {
+    try {
+      const r = indexedDB.open('oncourse-pics', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('pics');
+      r.onsuccess = () => res(r.result); r.onerror = () => res(null); r.onblocked = () => res(null);
+    } catch(e){ res(null); }
+  });
+  return picDb;
+}
+function idbRun(mode, fn){
+  return idb().then(db => !db ? null : new Promise(res => {
+    try { const tx = db.transaction('pics', mode), rq = fn(tx.objectStore('pics'));
+      tx.oncomplete = () => res(rq && rq.result !== undefined ? rq.result : null); tx.onerror = tx.onabort = () => res(null);
+    } catch(e){ res(null); }
+  }));
+}
+function picGet(id){
+  if (PIC[id]) return Promise.resolve(PIC[id]);
+  return idbRun('readonly', st => st.get(id)).then(r => { if (r && typeof r.d==='string'){ PIC[id] = r; return r; } return null; });
+}
+function picPut(id, rec){ PIC[id] = rec; return idbRun('readwrite', st => st.put(rec, id)); }
+function picDel(id){ delete PIC[id]; return idbRun('readwrite', st => st.delete(id)); }
+// Shrink a picture file to a JPEG of at most 1400 px on the long side and 300 KB.
+function shrinkPic(blob){
+  return new Promise((res, rej) => {
+    const url = URL.createObjectURL(blob), img = new Image();
+    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('bad')); };
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      let w = img.naturalWidth, h = img.naturalHeight; if (!w || !h){ rej(new Error('bad')); return; }
+      let k = Math.min(1, PIC_SIDE / Math.max(w, h)), d = '';
+      for (let tries = 0; tries < 6; tries++){
+        const cw = Math.max(1, Math.round(w*k)), ch = Math.max(1, Math.round(h*k));
+        const c = document.createElement('canvas'); c.width = cw; c.height = ch;
+        const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, cw, ch); x.drawImage(img, 0, 0, cw, ch);
+        for (let q = 0.8; q > 0.35; q -= 0.1){ d = c.toDataURL('image/jpeg', q); if (d.length <= PIC_MAX) break; }
+        if (d.length <= PIC_MAX) break;
+        k *= 0.75;   // still too big at the lowest quality: make it smaller too
+      }
+      if (d.length > PIC_MAX || d.indexOf('data:image/jpeg') !== 0) rej(new Error('big')); else res(d);
+    };
+    img.src = url;
+  });
+}
+function picNote(t){ const n = document.getElementById('pic-note'); n.textContent = t || ''; n.hidden = !t; }
+function picPrev(){
+  const t = editing ? S.tasks.find(x => x.id===editing) : null, has = !!(SHP.d || (!SHP.removed && t && t.pic));
+  const box = document.getElementById('pic-prev'), img = document.getElementById('pic-thumb');
+  box.hidden = !has; img.hidden = true;
+  if (SHP.d){ img.src = SHP.d; img.hidden = false; }
+  else if (has) picGet(t.id).then(rec => {
+    if (editing!==t.id || SHP.d || SHP.removed) return;
+    if (rec){ img.src = rec.d; img.hidden = false; } else picNote('The picture is still on its way to this device.');
+  });
+}
+function picUse(blob){
+  picNote('Preparing the picture…');
+  shrinkPic(blob).then(d => { SHP.d = d; SHP.removed = false; picNote(''); picPrev(); },
+    () => picNote('That picture could not be used. Try another one.'));
+}
+function picPaste(){
+  picNote('');
+  if (!navigator.clipboard || !navigator.clipboard.read){ picNote('Pasting is not available here. Use Choose picture.'); return; }
+  navigator.clipboard.read().then(items => {
+    for (const it of items){
+      const type = it.types.find(ty => ty.indexOf('image/')===0);
+      if (type) return it.getType(type).then(picUse);
+    }
+    picNote('No picture on the clipboard. Take a screenshot first, or use Choose picture.');
+  }).catch(e => picNote(e && e.name==='NotAllowedError' ? 'Pasting was not allowed. Use Choose picture instead.' : 'No picture on the clipboard. Take a screenshot first, or use Choose picture.'));
+}
+document.getElementById('pic-paste').hidden = !(navigator.clipboard && navigator.clipboard.read);
+document.getElementById('pic-file').addEventListener('change', e => {
+  const f = e.target.files && e.target.files[0]; e.target.value = '';
+  if (f) picUse(f);
+});
+// Fetch a picture from the database (once) and keep it on this device. Resolves null if it is not there yet.
+function picFetch(id){
+  if (!SY.ref || typeof firebase==='undefined') return Promise.resolve(null);
+  return firebase.database().ref('ocpics/' + SY.key + '/' + id).once('value').then(snap => {
+    const v = snap.val(), t = S.tasks.find(x => x.id===id);
+    if (!v || typeof v.d!=='string' || !t || !t.pic || v.at!==t.pic) return null;
+    const rec = {d: v.d, at: v.at};
+    return picPut(id, rec).then(() => rec);
+  }, () => null);
+}
+// Upload or remove one picture (a queued change, so it survives going offline).
+function sendPic(o){
+  const id = o.p.slice(4), r = firebase.database().ref('ocpics/' + SY.key + '/' + id);
+  if (o.v===null) return r.set(null);
+  return picGet(id).then(rec => rec ? r.set({d: rec.d, at: rec.at}) : null);   // gone from this device meanwhile: nothing to send
+}
+// After every change from the database: fetch the pictures this device does not have yet, drop the ones no task points to.
+function picSync(){
+  const want = {};
+  S.tasks.forEach(t => {
+    if (!t.pic) return;
+    want[t.id] = 1;
+    picGet(t.id).then(rec => {
+      if ((rec && rec.at===t.pic) || PICBUSY[t.id]) return;
+      PICBUSY[t.id] = 1;
+      picFetch(t.id).then(r => { delete PICBUSY[t.id]; if (r && picShowing===t.id) picShow(r); });
+    });
+  });
+  idbRun('readonly', st => st.getAllKeys()).then(keys => (keys||[]).forEach(k => { if (!want[k] && !S.tasks.some(t => t.id===k && t.pic)) picDel(k); }));
+}
+const picScrim = document.getElementById('pic-scrim'), picFull = document.getElementById('pic-full'), picMsg = document.getElementById('pic-msg');
+function picShow(rec){ picMsg.hidden = true; picFull.src = rec.d; picFull.hidden = false; }
+function picOpen(id){
+  const t = S.tasks.find(x => x.id===id); if (!t) return;
+  picShowing = id; document.getElementById('pic-title').textContent = t.title;
+  picFull.hidden = true; picFull.removeAttribute('src'); picMsg.hidden = true;
+  picScrim.hidden = false; document.getElementById('pic-close').focus();
+  picGet(id).then(rec => {
+    if (rec){ if (picShowing===id) picShow(rec); return; }
+    picMsg.textContent = 'Loading the picture…'; picMsg.hidden = false;
+    picFetch(id).then(r => { if (picShowing!==id) return; if (r) picShow(r); else picMsg.textContent = 'The picture has not arrived yet. Try again in a moment.'; });
+  });
+}
+function picClose(){ picScrim.hidden = true; picShowing = null; }
 document.getElementById('cat-opts').innerHTML = CATS.map(([c,l]) => `<label class="opt" data-cat="${c}"><input type="radio" name="cat" id="cat-${c}" value="${c}"><span>${ICON[c]}${l}</span></label>`).join('');
 document.getElementById('kind-opts').innerHTML = KINDS.map(([k,l]) => `<label class="opt" data-cat="school"><input type="radio" name="kind" id="kind-${k}" value="${k}"><span>${l}</span></label>`).join('');
 const schoolExtra = document.getElementById('school-extra');
@@ -731,6 +898,7 @@ function openSheet(id){
     else { SH.dates = new Set([first]); SH.days = new Set([dow(parse(first))]); SH.auto = first; }
   }
   renderDayOpts();
+  SHP.d = null; SHP.removed = false; picNote(''); picPrev();
   errEl.hidden = true; micSay('');
   delBtn.hidden = !t; delBtn.classList.remove('armed'); delBtn.textContent = 'Delete';
   scrim.hidden = false;
@@ -814,6 +982,8 @@ form.addEventListener('submit', e => {
   else { delete t.subj; delete t.kind; }
   if (repeat){ t.from = (t.weekdays && t.from) ? t.from : S.week; t.weekdays = idx; t.dates = null; }
   else { t.dates = picked; t.weekdays = null; }
+  if (SHP.d){ const at = Math.max(Date.now(), (t.pic||0)+1); picPut(t.id, {d: SHP.d, at}); t.pic = at; op('pic/'+t.id, at); }
+  else if (SHP.removed && t.pic){ delete t.pic; picDel(t.id); op('pic/'+t.id, null); }
   op('tasks/'+t.id, taskDoc(t));
   // A one-off task saved only for days outside the week on screen: show its first day, so it does not seem lost.
   if (!repeat){ const wEnd = iso(addDays(parse(S.week),6)); if (!picked.some(x => x >= S.week && x <= wEnd)){ S.sel = picked.find(x => x >= todayIso()) || picked[0]; S.week = iso(monday(parse(S.sel))); } }
@@ -821,11 +991,13 @@ form.addEventListener('submit', e => {
 });
 delBtn.addEventListener('click', () => {
   if (!delBtn.classList.contains('armed')){ delBtn.classList.add('armed'); delBtn.textContent = 'Tap again to delete'; return; }
+  const dt = S.tasks.find(x => x.id===editing);
+  if (dt && dt.pic){ picDel(dt.id); op('pic/'+dt.id, null); }
   op('tasks/'+editing, null); op('done/'+editing, null); op('arch/'+editing, null);   // its Archive entries stay
   S.tasks = S.tasks.filter(x => x.id!==editing); save(); closeSheet(); render();
 });
 scrim.addEventListener('click', e => { if (e.target===scrim) closeSheet(); });
-document.addEventListener('keydown', e => { if (e.key!=='Escape') return; if (!scrim.hidden) closeSheet(); if (!syncScrim.hidden) syncScrim.hidden = true; if (!archScrim.hidden) archScrim.hidden = true; });
+document.addEventListener('keydown', e => { if (e.key!=='Escape') return; if (!scrim.hidden) closeSheet(); if (!syncScrim.hidden) syncScrim.hidden = true; if (!archScrim.hidden) archScrim.hidden = true; if (!picScrim.hidden) picClose(); });
 
 /* ---------- Clean up and Archive (version 0.5) ----------
    Clean up tidies every ticked task away (each day of a repeating task separately). Tidied tasks
@@ -850,6 +1022,12 @@ function cleanUp(){
     if (t.cat==='school' && t.subj) e.subj = t.subj;
     if (t.ex) e.ex = true;
     S.archive.push(e); op('archive/'+e.id, archDoc(e)); added.push(e);
+  });
+  // Homework done: the picture goes too (a repeating task keeps it; a one-off goes once all its days are tidied).
+  const seen = {};
+  items.forEach(({t}) => {
+    if (seen[t.id] || !t.pic) return; seen[t.id] = 1;
+    if (!t.weekdays && (t.dates||[]).every(d => t.arch[d])){ delete t.pic; picDel(t.id); op('pic/'+t.id, null); op('tasks/'+t.id+'/pic', null); }
   });
   save(); render();
   toast(added.length + (added.length===1 ? ' task' : ' tasks') + ' moved to the Archive.', 'Undo', () => putBack(added));
@@ -909,6 +1087,11 @@ document.addEventListener('click', e => {
   }
   else if (a==='edit') openSheet(b.dataset.id);
   else if (a==='add') openSheet(null);
+  else if (a==='pic-choose') document.getElementById('pic-file').click();
+  else if (a==='pic-paste') picPaste();
+  else if (a==='pic-remove'){ SHP.d = null; SHP.removed = true; picNote(''); picPrev(); }
+  else if (a==='pic-view') picOpen(b.dataset.id);
+  else if (a==='pic-close') picClose();
   else if (a==='close') closeSheet();
   else if (a==='sheet-prev' || a==='sheet-next'){ SH.week = iso(addDays(parse(SH.week), a==='sheet-prev' ? -7 : 7)); renderDayOpts(); }
   else if (a==='pick'){ S.sel = b.dataset.date; render(); }
@@ -966,6 +1149,7 @@ function taskDoc(t){
   if (t.cat==='school' && t.subj) d.subj = t.subj;
   if (t.cat==='school' && t.kind) d.kind = t.kind;
   if (t.ex) d.ex = true;
+  if (t.pic) d.pic = t.pic;
   return d;
 }
 function savePending(){ lsSet('pending', SY.pending.map(o => ({p:o.p, v:o.v, id:o.id}))); }
@@ -977,12 +1161,13 @@ function op(p, v){
 function send(o){
   if (!SY.ref || o.sending) return;
   o.sending = true;
-  SY.ref.child(o.p).set(o.v).then(() => {
+  (o.p.indexOf('pic/')===0 ? sendPic(o) : SY.ref.child(o.p).set(o.v)).then(() => {
     SY.pending = SY.pending.filter(x => x.id!==o.id); savePending(); renderSync();
   }, e => { o.sending = false; dbError(e); });
 }
 function applyOp(st, o){
   const a = o.p.split('/'), list = st.tasks;
+  if (a[0]==='tasks' && a.length===3){ const t = list.find(x => x.id===a[1]); if (t && a[2]==='pic') t.pic = o.v || 0; return; }
   if (a[0]==='tasks'){
     const i = list.findIndex(t => t.id===a[1]);
     if (o.v===null){ if (i>=0) list.splice(i,1); return; }
@@ -1003,7 +1188,7 @@ function fromDoc(id, d, done, arch){
   return {id, title: String(d.title||''), cat: CAT_KEYS.includes(d.cat) ? d.cat : 'other', time: d.time||'',
     weekdays: wd, from: wd ? (d.from||S.week) : undefined, dates: wd ? null : (d.dates ? Object.values(d.dates) : []),
     subj: typeof d.subj==='string' ? d.subj.slice(0,30) : '', kind: KIND_KEYS.includes(d.kind) ? d.kind : '',
-    ex: !!d.ex, done: Object.assign({}, done||{}), arch: Object.assign({}, arch||{})};
+    pic: typeof d.pic==='number' ? d.pic : 0, ex: !!d.ex, done: Object.assign({}, done||{}), arch: Object.assign({}, arch||{})};
 }
 function onRemote(val){
   val = val || {};
@@ -1011,7 +1196,7 @@ function onRemote(val){
   const st = {tasks: Object.keys(tasks).map(id => fromDoc(id, tasks[id], done[id], arch[id])),
     archive: Object.keys(archive).map(id => Object.assign({id}, archive[id]))};
   SY.pending.forEach(o => applyOp(st, o));   // changes not yet confirmed stay visible
-  S.tasks = st.tasks; S.archive = st.archive; save(); render(); renderSync(); renderArchive();
+  S.tasks = st.tasks; S.archive = st.archive; save(); render(); renderSync(); renderArchive(); picSync();
 }
 function dbError(e){
   SY.err = 'The database refused access (' + (e && e.code ? e.code : 'error') + '). Check the database rules in Firebase.';
@@ -1090,6 +1275,7 @@ function attach(){
       // a list that already exists only gets this device's own tasks, not its examples.
       const up = remote ? S.tasks.filter(t => !t.ex) : S.tasks;
       up.forEach(t => {
+        if (t.pic) SY.pending.push({p: 'pic/'+t.id, v: t.pic, id: 'p'+t.id});
         SY.pending.push({p: 'tasks/'+t.id, v: taskDoc(t), id: 'u'+t.id});
         Object.keys(t.done).forEach(ds => SY.pending.push({p: 'done/'+t.id+'/'+ds, v: true, id: 'u'+t.id+ds}));
         Object.keys(t.arch||{}).forEach(ds => SY.pending.push({p: 'arch/'+t.id+'/'+ds, v: true, id: 'v'+t.id+ds}));

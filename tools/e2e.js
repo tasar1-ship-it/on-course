@@ -12,6 +12,17 @@ var SHOTS = path.join(__dirname, 'shots');
 var rules = JSON.parse(fs.readFileSync(path.join(SITE, 'database.rules.json'), 'utf8'));
 var MOCK = fs.readFileSync(path.join(__dirname, 'mock-firebase.js'), 'utf8');
 var db = targaryen.database(rules, {}, Date.now());
+var zlib = require('zlib');
+// A PNG made here (no extra packages): w x h, noisy (hard to shrink) or a plain striped page.
+function pngBuf(w, h, noisy) {
+  var raw = Buffer.alloc((w * 3 + 1) * h), i, x, y, o = 0;
+  for (y = 0; y < h; y++) { raw[o++] = 0; for (x = 0; x < w; x++) { var v = noisy ? Math.floor(Math.random() * 256) : (Math.floor(y / 40) % 2 ? 240 : 60); raw[o++] = v; raw[o++] = noisy ? Math.floor(Math.random() * 256) : 90; raw[o++] = noisy ? Math.floor(Math.random() * 256) : 140; } }
+  var crcT = []; for (i = 0; i < 256; i++) { var c = i; for (var k = 0; k < 8; k++) { c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; } crcT[i] = c >>> 0; }
+  function crc(b) { var c = 0xFFFFFFFF; for (var j = 0; j < b.length; j++) { c = crcT[(c ^ b[j]) & 255] ^ (c >>> 8); } return (c ^ 0xFFFFFFFF) >>> 0; }
+  function chunk(t, d) { var l = Buffer.alloc(4); l.writeUInt32BE(d.length); var td = Buffer.concat([Buffer.from(t), d]); var cc = Buffer.alloc(4); cc.writeUInt32BE(crc(td)); return Buffer.concat([l, td, cc]); }
+  var ih = Buffer.alloc(13); ih.writeUInt32BE(w, 0); ih.writeUInt32BE(h, 4); ih[8] = 8; ih[9] = 2;
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ih), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
 var pages = [], results = [], offline = {}, held = [];
 
 function rtdbNow(uid, kind, p, value) {
@@ -51,7 +62,7 @@ async function until(fn, ms) { var t = Date.now(); while (Date.now() - t < (ms |
     // Fixed day: the example tasks depend on the weekday, and on some days (Tuesday, Thursday, Saturday) none is left open to tick, so it runs on a Monday.
     await ctx.clock.setFixedTime(new Date(process.env.TODAY || '2026-11-23T16:00:00'));
     await ctx.addInitScript('window.__uid = ' + JSON.stringify(uid) + ';');
-    await ctx.addInitScript('Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: function (t) { window.__clip = t; return Promise.resolve(); } } });');
+    await ctx.addInitScript('Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: function (t) { window.__clip = t; return Promise.resolve(); }, read: function () { if (!window.__clipImg) { return Promise.resolve([]); } var b = Uint8Array.from(atob(window.__clipImg), function (c) { return c.charCodeAt(0); }); return Promise.resolve([{ types: ["image/png"], getType: function () { return Promise.resolve(new Blob([b], { type: "image/png" })); } }]); } } });');
     await ctx.exposeFunction('__rtdb', rtdb);
     await ctx.route('**/firebase-app-compat.js', function (r) { r.fulfill({ contentType: 'application/javascript', body: MOCK }); });
     await ctx.route('**/firebase-auth-compat.js', function (r) { r.fulfill({ contentType: 'application/javascript', body: '' }); });
@@ -128,6 +139,7 @@ async function until(fn, ms) { var t = Date.now(); while (Date.now() - t < (ms |
   await until(async function () { return !findT('Fractions test, chapter 4'); });
   await B.screenshot({ path: path.join(SHOTS, '2-ipad-synced.png') });
 
+
   /* 5b. Clean up and Archive (version 0.5) */
   var bigBefore = await A.textContent('#pcard .big');
   var doneA = await doneTitles(A);
@@ -149,6 +161,91 @@ async function until(fn, ms) { var t = Date.now(); while (Date.now() - t < (ms |
   await A.click('#cleanup-btn'); await A.click('#toast-btn');
   ok('undo puts the tidied task straight back', (await A.$$('.list-col .task')).length === nRows && Object.keys(remote(key).archive || {}).length === nArch - 1);
   await A.screenshot({ path: path.join(SHOTS, '6-iphone-after-undo.png') });
+
+  /* 5c. Pictures (version 0.8): a homework screenshot on the iPhone reaches the iPad */
+  var picsOf = function () { return db.snapshot('/ocpics/' + key).val() || {}; };
+  var picTask = function (title) { return findT(title); };
+  var picId = function (title) { var ts = remote(key).tasks || {}; return Object.keys(ts).filter(function (k) { return ts[k].title === title; })[0]; };
+  await A.click('.fab'); await A.fill('#task-title', 'Maths worksheet'); await A.check('#cat-school');
+  ok('picture: the sheet shows Choose picture and no preview yet', await A.isVisible('[data-action="pic-choose"]') && !(await A.isVisible('#pic-prev')));
+  await A.setInputFiles('#pic-file', { name: 'shot.png', mimeType: 'image/png', buffer: pngBuf(3000, 2000, true) });
+  ok('picture: a preview appears after choosing a 3000x2000 file', await until(async function () { return await A.isVisible('#pic-thumb'); }));
+  await A.screenshot({ path: path.join(SHOTS, '7-iphone-sheet-picture.png') });
+  await A.click('#task-form button[type=submit]');
+  var pid = null;
+  ok('picture: the task and its picture are saved online', await until(async function () { pid = picId('Maths worksheet'); return pid && picsOf()[pid] && picTask('Maths worksheet').pic === picsOf()[pid].at; }), JSON.stringify(Object.keys(picsOf())));
+  var stored = picsOf()[pid] || { d: '' };
+  var shape = await A.evaluate(function (d) { return new Promise(function (res) { var i = new Image(); i.onload = function () { res([i.naturalWidth, i.naturalHeight]); }; i.src = d; }); }, stored.d);
+  ok('picture: stored as a JPEG data URL of at most 300 KB', stored.d.indexOf('data:image/jpeg;base64,') === 0 && stored.d.length <= 300000, stored.d.length);
+  ok('picture: longest side is at most 1400 px', Math.max(shape[0], shape[1]) <= 1400 && Math.max(shape[0], shape[1]) > 300, shape.join('x'));
+  ok('picture: it is not stored under oncourse/', !JSON.stringify(remote(key)).includes('data:image'));
+  ok('picture: the iPhone list row has a picture button', (await A.$$('.list-col .task:has-text("Maths worksheet") .picbtn')).length === 1);
+  ok('picture: it reaches the iPad (marker and row button)', await until(async function () { return (await B.$$('.list-col .task:has-text("Maths worksheet") .picbtn')).length === 1; }));
+  await B.click('.list-col .task:has-text("Maths worksheet") .picbtn');
+  ok('picture: the iPad viewer shows the picture', await until(async function () { return await B.evaluate(function () { var i = document.getElementById('pic-full'); return !document.getElementById('pic-scrim').hidden && i.naturalWidth > 100 && i.src.indexOf('data:image/jpeg') === 0; }); }));
+  await B.screenshot({ path: path.join(SHOTS, '8-ipad-viewer.png') });
+  await B.keyboard.press('Escape');
+  ok('picture: Escape closes the viewer', await B.evaluate(function () { return document.getElementById('pic-scrim').hidden; }));
+  await B.click('.list-col .task:has-text("Maths worksheet") .picbtn'); await B.click('#pic-close');
+  ok('picture: the Close button closes the viewer', await B.evaluate(function () { return document.getElementById('pic-scrim').hidden; }));
+  /* an edit on the iPad keeps the picture */
+  await B.click('.list-col .task:has-text("Maths worksheet") .edit');
+  ok('picture: the iPad edit sheet shows the thumbnail', await until(async function () { return await B.isVisible('#pic-thumb'); }));
+  await B.screenshot({ path: path.join(SHOTS, '9-ipad-sheet-thumb.png') });
+  await B.fill('#task-title', 'Maths worksheet 2'); await B.click('#task-form button[type=submit]');
+  ok('picture: an edit on the iPad keeps picture and marker', await until(async function () { var t = picTask('Maths worksheet 2'); return t && t.pic && picsOf()[pid] && picsOf()[pid].at === t.pic; }), JSON.stringify(picTask('Maths worksheet 2')));
+  ok('picture: the iPhone still shows the picture button after the iPad edit', await until(async function () { return (await A.$$('.list-col .task:has-text("Maths worksheet 2") .picbtn')).length === 1; }));
+  /* Paste picture: calm note when nothing is there, a preview when there is */
+  await A.click('.list-col .task:has-text("Maths worksheet 2") .edit'); await A.click('[data-action="pic-remove"]');
+  ok('picture: Remove hides the preview in the sheet', !(await A.isVisible('#pic-prev')));
+  await A.click('[data-action="pic-paste"]');
+  ok('picture: Paste with nothing on the clipboard shows a calm note', await until(async function () { return /No picture on the clipboard/.test(await A.textContent('#pic-note')); }), await A.textContent('#pic-note'));
+  await A.evaluate(function (b) { window.__clipImg = b; }, pngBuf(1200, 700, false).toString('base64'));
+  await A.click('[data-action="pic-paste"]');
+  ok('picture: Paste with a picture on the clipboard shows the preview', await until(async function () { return await A.isVisible('#pic-thumb'); }));
+  await A.click('[data-action="pic-remove"]'); await A.click('#task-form button[type=submit]');
+  ok('picture: Remove then Save deletes it online and drops the marker', await until(async function () { var t = picTask('Maths worksheet 2'); return t && !t.pic && !picsOf()[pid]; }), JSON.stringify(picTask('Maths worksheet 2')));
+  ok('picture: the iPad row loses the picture button', await until(async function () { return (await B.$$('.list-col .task:has-text("Maths worksheet 2") .picbtn')).length === 0; }));
+  /* delete a task with a picture */
+  await A.click('.list-col .task:has-text("Maths worksheet 2") .edit');
+  await A.setInputFiles('#pic-file', { name: 'a.png', mimeType: 'image/png', buffer: pngBuf(800, 600, false) });
+  await until(async function () { return await A.isVisible('#pic-thumb'); });
+  await A.click('#task-form button[type=submit]');
+  ok('picture: a picture added by editing is saved online', await until(async function () { var t = picTask('Maths worksheet 2'); return t && t.pic && picsOf()[pid] && picsOf()[pid].at === t.pic; }));
+  await B.click('.list-col .task:has-text("Maths worksheet 2") .edit'); await B.click('#del-btn'); await B.click('#del-btn');
+  ok('picture: deleting the task online also deletes its picture', await until(async function () { return !picTask('Maths worksheet 2') && !picsOf()[pid]; }), JSON.stringify(Object.keys(picsOf())));
+  /* a picture added while the iPhone is offline stays on the iPhone, then is sent when it is back */
+  await goOffline('uA', A);
+  await A.click('.fab'); await A.fill('#task-title', 'Offline worksheet'); await A.check('#cat-school');
+  await A.setInputFiles('#pic-file', { name: 'c.png', mimeType: 'image/png', buffer: pngBuf(800, 600, false) });
+  await until(async function () { return await A.isVisible('#pic-thumb'); });
+  await A.click('#task-form button[type=submit]');
+  await A.click('.list-col .task:has-text("Offline worksheet") .picbtn');
+  ok('picture offline: the viewer works from this device', await until(async function () { return await A.evaluate(function () { return document.getElementById('pic-full').naturalWidth > 100; }); }));
+  await A.click('#pic-close'); await wait(300);
+  ok('picture offline: nothing online yet', !picId('Offline worksheet') && Object.keys(picsOf()).length === 0, Object.keys(picsOf()).length);
+  await goOnline('uA', A);
+  var oid = null;
+  ok('picture offline: after reconnecting the picture is online', await until(async function () { oid = picId('Offline worksheet'); return oid && picsOf()[oid] && picTask('Offline worksheet').pic === picsOf()[oid].at; }));
+  ok('picture offline: it reaches the iPad', await until(async function () { return (await B.$$('.list-col .task:has-text("Offline worksheet") .picbtn')).length === 1; }));
+  await B.click('.list-col .task:has-text("Offline worksheet") .picbtn');
+  ok('picture offline: the iPad can open it', await until(async function () { return await B.evaluate(function () { return document.getElementById('pic-full').naturalWidth > 100; }); }));
+  await B.click('#pic-close');
+  await A.click('.list-col .task:has-text("Offline worksheet") .edit'); await A.click('#del-btn'); await A.click('#del-btn');
+  ok('picture offline: removed again, nothing left online', await until(async function () { return !picTask('Offline worksheet') && Object.keys(picsOf()).length === 0; }));
+  /* clean up removes the picture of a finished one-off task */
+  await A.click('.fab'); await A.fill('#task-title', 'Reading page'); await A.check('#cat-school');
+  await A.setInputFiles('#pic-file', { name: 'b.png', mimeType: 'image/png', buffer: pngBuf(800, 600, false) });
+  await until(async function () { return await A.isVisible('#pic-thumb'); });
+  await A.click('#task-form button[type=submit]');
+  var rid = null;
+  await until(async function () { rid = picId('Reading page'); return rid && picsOf()[rid]; });
+  ok('picture: second task has a picture online', !!(rid && picsOf()[rid]));
+  await A.click('.list-col .task:has-text("Reading page") .tick'); await A.click('#cleanup-btn');
+  ok('picture: Clean up deletes the picture of the finished task', await until(async function () { var t = picTask('Reading page'); return t && !t.pic && !picsOf()[rid]; }), JSON.stringify(picTask('Reading page')));
+  await A.click('#toast-btn');
+  await A.click('.list-col .task:has-text("Reading page") .edit'); await A.click('#del-btn'); await A.click('#del-btn');
+  ok('picture: pictures were not left under oncourse/', !JSON.stringify(remote(key)).includes('data:image'));
 
   /* 6. Offline on the iPhone: tick, close and reopen the app, come back online */
   await goOffline('uA', A);
@@ -174,7 +271,7 @@ async function until(fn, ms) { var t = Date.now(); while (Date.now() - t < (ms |
   ok('pasting the code joins the same list', await until(async function () { return (await state(C)) === 'ok' && JSON.stringify(await doneTitles(C)) === JSON.stringify(await doneTitles(A)); }));
   await B.click('[data-action="clear-ex"]');
   ok('clearing examples on the iPad empties the list everywhere', await until(async function () { return Object.keys(remote(key).tasks || {}).length === 0 && (await A.$$('.list-col .task')).length === 0; }));
-  ok('clearing examples also empties their archive entries', Object.keys(remote(key).archive || {}).length === 0 && Object.keys(remote(key).arch || {}).length === 0);
+  ok('clearing examples also empties their archive entries', Object.keys(remote(key).archive || {}).filter(function (k) { return remote(key).archive[k].ex; }).length === 0 && Object.keys(remote(key).arch || {}).length === 0);
 
   /* 8. The rules */
   var probe = function (pg, kind, p, v) { return pg.evaluate(function (a) { var r = window.firebase.database().ref(a.p); var pr = a.kind === 'get' ? r.once('value') : r.set(a.v); return pr.then(function () { return 'ALLOWED'; }, function (e) { return e.code; }); }, { kind: kind, p: p, v: v }); };
@@ -186,6 +283,11 @@ async function until(fn, ms) { var t = Date.now(); while (Date.now() - t < (ms |
   ok('rules: an archive mark must be true on a real date', (await probe(A, 'set', 'oncourse/' + key + '/arch/x/2026-11-08', 'yes')) === 'PERMISSION_DENIED');
   ok('rules: an archive entry needs a title and a real date', (await probe(A, 'set', 'oncourse/' + key + '/archive/x', { cat: 'school', date: 'soon' })) === 'PERMISSION_DENIED');
 
+  ok('rules: a picture that is not an image is refused', (await probe(A, 'set', 'ocpics/' + key + '/x', { d: 'hello', at: 1 })) === 'PERMISSION_DENIED');
+  ok('rules: a picture over 400000 characters is refused', (await probe(A, 'set', 'ocpics/' + key + '/x', { d: 'data:image/jpeg;base64,' + new Array(400000).join('A'), at: 1 })) === 'PERMISSION_DENIED');
+  ok('rules: a picture under a short key is refused', (await probe(A, 'set', 'ocpics/short/x', { d: 'data:image/jpeg;base64,AA', at: 1 })) === 'PERMISSION_DENIED');
+  ok('rules: nobody can list all pictures', (await probe(A, 'get', 'ocpics')) === 'PERMISSION_DENIED');
+  ok('rules: a small image is accepted', (await probe(A, 'set', 'ocpics/' + key + '/x', { d: 'data:image/jpeg;base64,AA', at: 1 })) === 'ALLOWED');
   ok('no page errors', errs.length === 0, errs.join(' | '));
   await browser.close(); server.close();
   var bad = results.filter(function (r) { return !r.ok; });

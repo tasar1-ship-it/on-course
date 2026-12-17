@@ -34,6 +34,15 @@
           }
         }
       }
+    },
+    "ocpics": {
+      "$key": {
+        ".read": "auth != null && $key.length >= 20",
+        ".write": "auth != null && $key.length >= 20",
+        "$id": {
+          ".validate": "newData.hasChildren(['d', 'at']) && newData.child('d').isString() && newData.child('d').val().beginsWith('data:image/') && newData.child('d').val().length <= 400000 && newData.child('at').isNumber()"
+        }
+      }
     }
   }
 }
