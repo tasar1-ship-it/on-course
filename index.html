@@ -732,6 +732,7 @@ let editing = null;
    marker differs from what it already has. */
 const PIC_MAX = 300000, PIC_SIDE = 1400;
 const PIC = {};          // task id -> {d, at}: memory copy of the IndexedDB records
+const PICTRY = {};       // task id -> fetch attempts that found nothing yet
 const PICBUSY = {};      // task id -> true while a fetch is running
 const SHP = {d: null, removed: false};   // the picture chosen in the open sheet, kept only on Save
 let picDb = null, picShowing = null;
@@ -791,9 +792,11 @@ function picPrev(){
     if (rec){ img.src = rec.d; img.hidden = false; } else picNote('The picture is still on its way to this device.');
   });
 }
+let SHEETN = 0;   // counts sheet openings, so a slow shrink never lands on another task's sheet
 function picUse(blob){
+  const n = SHEETN;
   picNote('Preparing the picture…');
-  shrinkPic(blob).then(d => { SHP.d = d; SHP.removed = false; picNote(''); picPrev(); },
+  shrinkPic(blob).then(d => { if (n!==SHEETN) return; SHP.d = d; SHP.removed = false; picNote(''); picPrev(); },
     () => picNote('That picture could not be used. Try another one.'));
 }
 function picPaste(){
@@ -837,7 +840,13 @@ function picSync(){
     picGet(t.id).then(rec => {
       if ((rec && rec.at===t.pic) || PICBUSY[t.id]) return;
       PICBUSY[t.id] = 1;
-      picFetch(t.id).then(r => { delete PICBUSY[t.id]; if (r && picShowing===t.id) picShow(r); });
+      picFetch(t.id).then(r => {
+        delete PICBUSY[t.id];
+        if (r){ delete PICTRY[t.id]; if (picShowing===t.id) picShow(r); return; }
+        // The marker can arrive before the picture itself: try again a little later (3 s, 10 s, 30 s).
+        const k = PICTRY[t.id] = (PICTRY[t.id]||0) + 1;
+        if (k<=3) setTimeout(picSync, [3000, 10000, 30000][k-1]);
+      });
     });
   });
   idbRun('readonly', st => st.getAllKeys()).then(keys => (keys||[]).forEach(k => { if (!want[k] && !S.tasks.some(t => t.id===k && t.pic)) picDel(k); }));
@@ -870,6 +879,7 @@ function renderSubjSugg(){
 }
 
 function openSheet(id){
+  SHEETN++;
   const t = id ? S.tasks.find(x => x.id===id) : null;
   editing = t ? t.id : null;
   document.getElementById('sheet-title').textContent = t ? 'Edit task' : 'New task';
@@ -904,7 +914,7 @@ function openSheet(id){
   scrim.hidden = false;
   if (!t) setTimeout(() => document.getElementById('task-title').focus(), 60);
 }
-function closeSheet(){ stopMic(); scrim.hidden = true; editing = null; }
+function closeSheet(){ stopMic(); scrim.hidden = true; editing = null; SHEETN++; }
 const SH = {week: null, dates: new Set(), days: new Set(), auto: null}; // auto: the day ticked for him when the sheet opened
 function weekRange(W){ const E = addDays(W,6); return W.getMonth()===E.getMonth() ? W.getDate()+'–'+E.getDate()+' '+MON[E.getMonth()] : W.getDate()+' '+MON[W.getMonth()]+' – '+E.getDate()+' '+MON[E.getMonth()]; }
 function renderDayOpts(){
