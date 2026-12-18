@@ -1,10 +1,10 @@
 <!doctype html>
-<!-- On Course, version 0.8 (17 December 2026): a picture (a homework screenshot) can be attached to a task and syncs to the other device; kept in its own database node ocpics/. Version 0.7: school subjects, Test and Project tags with a Coming up countdown, a streak of cleared days and a short finish burst. Service worker: on-course-v9. -->
+<!-- On Course, version 0.8.1 (18 December 2026): Save waits for a picture that is still being prepared, instead of saving the task without it. Version 0.8 (17 December 2026): a picture (a homework screenshot) can be attached to a task and syncs to the other device; kept in its own database node ocpics/. Version 0.7: school subjects, Test and Project tags with a Coming up countdown, a streak of cleared days and a short finish burst. Service worker: on-course-v10. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="app-version" content="0.8">
+<meta name="app-version" content="0.8.1">
 <style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}[hidden]{display:none!important}</style>
 <title>On Course</title>
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -793,11 +793,14 @@ function picPrev(){
   });
 }
 let SHEETN = 0;   // counts sheet openings, so a slow shrink never lands on another task's sheet
+let PICWAIT = null;   // the shrink still running for the open sheet, if any: Save waits for it (0.8.1)
+const PICWAIT_MSG = 'The picture is still being prepared. Tap Save again in a moment.';
+function picReady(w){ if (PICWAIT===w){ PICWAIT = null; if (errEl.textContent===PICWAIT_MSG) errEl.hidden = true; } }
 function picUse(blob){
-  const n = SHEETN;
+  const n = SHEETN, w = PICWAIT = {};
   picNote('Preparing the picture…');
-  shrinkPic(blob).then(d => { if (n!==SHEETN) return; SHP.d = d; SHP.removed = false; picNote(''); picPrev(); },
-    () => picNote('That picture could not be used. Try another one.'));
+  shrinkPic(blob).then(d => { picReady(w); if (n!==SHEETN) return; SHP.d = d; SHP.removed = false; picNote(''); picPrev(); },
+    () => { picReady(w); picNote('That picture could not be used. Try another one.'); });
 }
 function picPaste(){
   picNote('');
@@ -908,7 +911,7 @@ function openSheet(id){
     else { SH.dates = new Set([first]); SH.days = new Set([dow(parse(first))]); SH.auto = first; }
   }
   renderDayOpts();
-  SHP.d = null; SHP.removed = false; picNote(''); picPrev();
+  SHP.d = null; SHP.removed = false; PICWAIT = null; picNote(''); picPrev();
   errEl.hidden = true; micSay('');
   delBtn.hidden = !t; delBtn.classList.remove('armed'); delBtn.textContent = 'Delete';
   scrim.hidden = false;
@@ -985,6 +988,8 @@ form.addEventListener('submit', e => {
   const time = document.getElementById('task-time').value;
   if (!title){ errEl.textContent = 'Write what needs doing first.'; errEl.hidden = false; return; }
   if (repeat ? !idx.length : !picked.length){ errEl.textContent = 'Pick at least one day.'; errEl.hidden = false; return; }
+  // A picture that is still being shrunk would be lost by saving now: ask to tap Save again.
+  if (PICWAIT){ errEl.textContent = PICWAIT_MSG; errEl.hidden = false; return; }
   let t = editing ? S.tasks.find(x => x.id===editing) : null;
   if (!t){ t = {id:'t'+Date.now().toString(36)+Math.random().toString(36).slice(2,6), done:{}, arch:{}}; S.tasks.push(t); }
   t.title = title; t.cat = cat; t.time = time;
@@ -1099,7 +1104,7 @@ document.addEventListener('click', e => {
   else if (a==='add') openSheet(null);
   else if (a==='pic-choose') document.getElementById('pic-file').click();
   else if (a==='pic-paste') picPaste();
-  else if (a==='pic-remove'){ SHP.d = null; SHP.removed = true; picNote(''); picPrev(); }
+  else if (a==='pic-remove'){ SHP.d = null; SHP.removed = true; picReady(PICWAIT); picNote(''); picPrev(); }
   else if (a==='pic-view') picOpen(b.dataset.id);
   else if (a==='pic-close') picClose();
   else if (a==='close') closeSheet();

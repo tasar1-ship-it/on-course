@@ -206,6 +206,25 @@ async function until(fn, ms) { var t = Date.now(); while (Date.now() - t < (ms |
   await A.click('[data-action="pic-remove"]'); await A.click('#task-form button[type=submit]');
   ok('picture: Remove then Save deletes it online and drops the marker', await until(async function () { var t = picTask('Maths worksheet 2'); return t && !t.pic && !picsOf()[pid]; }), JSON.stringify(picTask('Maths worksheet 2')));
   ok('picture: the iPad row loses the picture button', await until(async function () { return (await B.$$('.list-col .task:has-text("Maths worksheet 2") .picbtn')).length === 0; }));
+  /* 0.8.1: Save while the picture is still being prepared keeps the sheet open, then saves task and picture */
+  await A.click('.fab'); await A.fill('#task-title', 'History notes');
+  /* the app's code is not reachable from here, so slow the shrink down from outside: a chosen picture (a blob: address) starts loading 700 ms late */
+  await A.evaluate(function () { var d = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src'); window.__srcDesc = d; Object.defineProperty(HTMLImageElement.prototype, 'src', { configurable: true, enumerable: d.enumerable, get: d.get, set: function (v) { var el = this; if (String(v).indexOf('blob:') === 0) { setTimeout(function () { d.set.call(el, v); }, 700); } else { d.set.call(el, v); } } }); });
+  await A.setInputFiles('#pic-file', { name: 'h.png', mimeType: 'image/png', buffer: pngBuf(800, 600, false) });
+  await A.click('#task-form button[type=submit]');
+  ok('picture: Save during Preparing shows a calm note and keeps the sheet open', /still being prepared/.test(await A.textContent('#form-err')) && await A.isVisible('#form-err') && await A.isVisible('#task-title'));
+  ok('picture: Save during Preparing has not saved a task without its picture', !picId('History notes') && (await A.$$('.list-col .task:has-text("History notes")')).length === 0);
+  ok('picture: the note goes away when the picture is ready', await until(async function () { return (await A.isVisible('#pic-thumb')) && !(await A.isVisible('#form-err')); }));
+  await A.click('#task-form button[type=submit]');
+  ok('picture: the second Save stores the task with its picture', await until(async function () { var id = picId('History notes'), t = picTask('History notes'); return id && t && t.pic && picsOf()[id] && picsOf()[id].at === t.pic; }));
+  /* Remove while preparing does not block Save */
+  await A.click('.list-col .task:has-text("History notes") .edit');
+  await A.setInputFiles('#pic-file', { name: 'h2.png', mimeType: 'image/png', buffer: pngBuf(800, 600, false) });
+  await A.click('[data-action="pic-remove"]'); await A.click('#task-form button[type=submit]');
+  ok('picture: Remove while Preparing lets Save go through at once', await until(async function () { return !(await A.isVisible('#task-title')); }, 600));
+  await A.evaluate(function () { Object.defineProperty(HTMLImageElement.prototype, 'src', window.__srcDesc); });
+  await A.click('.list-col .task:has-text("History notes") .edit'); await A.click('#del-btn'); await A.click('#del-btn');
+  await until(async function () { return !picTask('History notes'); });
   /* delete a task with a picture */
   await A.click('.list-col .task:has-text("Maths worksheet 2") .edit');
   await A.setInputFiles('#pic-file', { name: 'a.png', mimeType: 'image/png', buffer: pngBuf(800, 600, false) });
