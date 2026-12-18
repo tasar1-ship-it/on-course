@@ -1,10 +1,10 @@
 <!doctype html>
-<!-- On Course, version 0.8.1 (18 December 2026): Save waits for a picture that is still being prepared, instead of saving the task without it. Version 0.8 (17 December 2026): a picture (a homework screenshot) can be attached to a task and syncs to the other device; kept in its own database node ocpics/. Version 0.7: school subjects, Test and Project tags with a Coming up countdown, a streak of cleared days and a short finish burst. Service worker: on-course-v10. -->
+<!-- On Course, version 0.8.2 (18 December 2026): a synced page in the browser reloads once with the list's link code, so Add to Home Screen saves a synced app. Version 0.8.1 (18 December 2026): Save waits for a picture that is still being prepared, instead of saving the task without it. Version 0.8 (17 December 2026): a picture (a homework screenshot) can be attached to a task and syncs to the other device; kept in its own database node ocpics/. Version 0.7: school subjects, Test and Project tags with a Coming up countdown, a streak of cleared days and a short finish burst. Service worker: on-course-v11. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="app-version" content="0.8.1">
+<meta name="app-version" content="0.8.2">
 <style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}[hidden]{display:none!important}</style>
 <title>On Course</title>
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -1407,6 +1407,10 @@ function remindersRefresh(){
 (function syncBoot(){
   const j = new URLSearchParams(location.search).get('j');
   if (j && !SY.key){ const d = decodeJoin(j); if (d){ SY.cfg = d.c; SY.key = d.k; lsSet('cfg', d.c); lsSet('key', d.k); } }
+  // 0.8.2: iOS Add to Home Screen saves the address the page was LOADED with, not the one replaceState
+  // writes later (checked in the iPhone simulator, 18 Dec 2026). So a synced page in the browser that was
+  // opened without this list's link code loads once more with it; the home-screen app then starts synced.
+  if (SY.key && !standalone() && j !== joinCode()){ location.replace(location.pathname + '?j=' + joinCode()); return; }
   if (SY.key) syncStart(); else renderSync();
 })();
 

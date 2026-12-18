@@ -106,6 +106,22 @@ async function until(fn, ms) { var t = Date.now(); while (Date.now() - t < (ms |
   var link = await A.inputValue('#join-link');
   await A.click('[data-action="sync-close"]');
 
+  /* 2b. 0.8.2: iOS Add to Home Screen saves the address a page was LOADED with, so a synced page opened
+     at the plain address must load once more with the link code; a home-screen app must not. */
+  await A.context().addInitScript('window.__loadedAt = location.href;');   // the address this load started with
+  await A.goto(BASE);
+  ok('0.8.2: a synced page opened at the plain address shows the link code', await until(async function () { return A.url() === link; }), A.url());
+  ok('0.8.2: the page was loaded with the link code (what Add to Home Screen saves)', await until(async function () { try { return (await A.evaluate(function () { return window.__loadedAt; })) === link; } catch (e) { return false; } }));
+  ok('0.8.2: after that reload the iPhone is synced again', await until(async function () { try { return (await state(A)) === 'ok'; } catch (e) { return false; } }));
+  await A.waitForSelector('.task');
+  var S = await device('uS', { width: 375, height: 667 });
+  await S.context().addInitScript('Object.defineProperty(navigator, "standalone", { configurable: true, get: function () { return true; } }); window.__loadedAt = location.href;');
+  await S.goto(link);
+  await until(async function () { try { return (await state(S)) === 'ok'; } catch (e) { return false; } });
+  await S.goto(BASE); await S.waitForSelector('.task'); await wait(1200);
+  ok('0.8.2: a home-screen app opened at the plain address does not reload', (await S.evaluate(function () { return window.__loadedAt; })) === BASE);
+  ok('0.8.2: and it is still synced', await until(async function () { return (await state(S)) === 'ok'; }), await state(S));
+
   /* 3. iPad opens the link */
   var B = await device('uB', { width: 1032, height: 1376 });
   await B.goto(link.replace(/^https?:\/\/[^/]+\//, BASE));
