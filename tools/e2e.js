@@ -323,6 +323,26 @@ async function until(fn, ms) { var t = Date.now(); while (Date.now() - t < (ms |
   ok('rules: a picture under a short key is refused', (await probe(A, 'set', 'ocpics/short/x', { d: 'data:image/jpeg;base64,AA', at: 1 })) === 'PERMISSION_DENIED');
   ok('rules: nobody can list all pictures', (await probe(A, 'get', 'ocpics')) === 'PERMISSION_DENIED');
   ok('rules: a small image is accepted', (await probe(A, 'set', 'ocpics/' + key + '/x', { d: 'data:image/jpeg;base64,AA', at: 1 })) === 'ALLOWED');
+  /* 9. The question mark opens the guide in a page of its own; the app stays open (0.8.3) */
+  var GUIDE = 'https://claude.ai/artifact/Kgs2Qe16j25Tkd8Pq7NXCs', guideReq = null;
+  await A.context().route('https://claude.ai/**', function (r) { guideReq = r.request(); r.fulfill({ contentType: 'text/html', body: '<p>guide</p>' }); });
+  var appUrl = A.url(), opened = A.context().waitForEvent('page', { timeout: 5000 }).catch(function () { return null; });
+  await A.click('#helpbtn');
+  var guidePg = await opened; if (guidePg) { await guidePg.waitForLoadState().catch(function () {}); }
+  ok('the question mark opens the guide in its own page', !!guidePg && guidePg.url() === GUIDE, guidePg && guidePg.url());
+  ok('the guide is not told which page it came from (the list link stays private)', !!guideReq && !guideReq.headers().referer, guideReq && guideReq.headers().referer);
+  ok('the app itself stays where it was', A.url() === appUrl);
+  if (guidePg) { await guidePg.close(); }
+  await A.click('[data-action="next"]');   // 30 Nov - 6 Dec: a week across two months has the longest label
+  var label = await A.textContent('#weeklabel');
+  var sizeA = A.viewportSize(), wide = [], ws = [320, 360, 375, 393, 430, 1024, 1366];
+  for (var wi = 0; wi < ws.length; wi++) {
+    await A.setViewportSize({ width: ws[wi], height: 700 });
+    if (await A.evaluate(function () { var r = document.getElementById('helpbtn').getBoundingClientRect(); return document.documentElement.scrollWidth > innerWidth || r.right > innerWidth || r.width < 36; })) { wide.push(ws[wi]); }
+  }
+  await A.setViewportSize(sizeA);
+  await A.click('[data-action="today"]');
+  ok('the top bar with the question mark fits on every screen size', /30 Nov/.test(label) && wide.length === 0, label + ' ' + wide.join(','));
   ok('no page errors', errs.length === 0, errs.join(' | '));
   await browser.close(); server.close();
   var bad = results.filter(function (r) { return !r.ok; });

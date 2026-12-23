@@ -1,10 +1,10 @@
 <!doctype html>
-<!-- On Course, version 0.8.2 (18 December 2026): a synced page in the browser reloads once with the list's link code, so Add to Home Screen saves a synced app. Version 0.8.1 (18 December 2026): Save waits for a picture that is still being prepared, instead of saving the task without it. Version 0.8 (17 December 2026): a picture (a homework screenshot) can be attached to a task and syncs to the other device; kept in its own database node ocpics/. Version 0.7: school subjects, Test and Project tags with a Coming up countdown, a streak of cleared days and a short finish burst. Service worker: on-course-v11. -->
+<!-- On Course, version 0.8.3 (23 December 2026): a question mark next to Today opens the guide. Version 0.8.2 (18 December 2026): a synced page in the browser reloads once with the list's link code, so Add to Home Screen saves a synced app. Version 0.8.1 (18 December 2026): Save waits for a picture that is still being prepared, instead of saving the task without it. Version 0.8 (17 December 2026): a picture (a homework screenshot) can be attached to a task and syncs to the other device; kept in its own database node ocpics/. Version 0.7: school subjects, Test and Project tags with a Coming up countdown, a streak of cleared days and a short finish burst. Service worker: on-course-v11. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="app-version" content="0.8.2">
+<meta name="app-version" content="0.8.3">
 <style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}[hidden]{display:none!important}</style>
 <title>On Course</title>
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -53,9 +53,13 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--school);outline
 .weeknav{display:flex;align-items:center;gap:6px;width:100%;order:3}
 .weeknav .wl{font-family:var(--display);font-weight:600;font-size:19px;letter-spacing:.02em;flex:1;text-align:center;font-variant-numeric:tabular-nums;white-space:nowrap}
 .wl span{color:var(--muted);font-weight:500}
+.wl i{font-style:normal}
+@media (max-width:429px){.weeknav .wl{line-height:1.05}.wl span{display:block}.wl i{display:none}}
 .iconbtn{width:40px;height:40px;border-radius:10px;border:1px solid var(--line);background:var(--surface);display:grid;place-items:center;cursor:pointer}
 .iconbtn svg{width:18px;height:18px}
+.helpbtn{flex:none;color:var(--ink);text-decoration:none;font-weight:700;font-size:18px;line-height:1}
 .todaybtn{height:40px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--surface);font-weight:600;font-size:14px;cursor:pointer}
+@media (max-width:359px){.weeknav{gap:4px}.weeknav .iconbtn{width:36px}.weeknav .todaybtn{padding:0 8px}.weeknav .wl{font-size:17px}}
 @media (min-width:760px){
   .weeknav{width:auto;order:0}
   .weeknav .wl{min-width:190px}
@@ -310,6 +314,7 @@ textarea.txt{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:16px;r
       <div class="wl" id="weeklabel">Week</div>
       <button class="iconbtn" data-action="next" aria-label="Next"><svg viewBox="0 0 20 20"><path d="m7.5 4 6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
       <button class="todaybtn" data-action="today">Today</button>
+      <a class="iconbtn helpbtn" id="helpbtn" href="https://claude.ai/artifact/Kgs2Qe16j25Tkd8Pq7NXCs" target="_blank" rel="noopener noreferrer" aria-label="Help: open the guide">?</a>
     </div>
     <button class="syncbtn" id="syncbtn" data-action="sync" data-s="off" aria-label="Sync: not set up"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18.5h10.2a4 4 0 0 0 .6-7.95A5.6 5.6 0 0 0 6.9 9.6 4.5 4.5 0 0 0 7 18.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg><span class="stext" id="synctext">Sync</span><span class="sdot"></span></button>
     <div class="seg-toggle" role="group" aria-label="View">
@@ -714,7 +719,7 @@ function renderWeek(){
 function render(){
   const W = parse(S.week), E = addDays(W,6);
   const range = W.getMonth()===E.getMonth() ? `${W.getDate()}–${E.getDate()} ${MON[E.getMonth()]}` : `${W.getDate()} ${MON[W.getMonth()]} – ${E.getDate()} ${MON[E.getMonth()]}`;
-  document.getElementById('weeklabel').innerHTML = `Week ${isoWeek(W)} <span>· ${range}</span>`;
+  document.getElementById('weeklabel').innerHTML = `Week ${isoWeek(W)} <span><i>· </i>${range}</span>`;
   document.querySelectorAll('[data-action="view"]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.view===S.view)));
   document.getElementById('main').innerHTML = homeHint() + (S.view==='day' ? renderDay() : renderWeek());
 }
