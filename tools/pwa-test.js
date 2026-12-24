@@ -47,6 +47,39 @@ var TYPES = { html: 'text/html; charset=utf-8', js: 'application/javascript', js
   await ctx.setOffline(false);
   await ctx.close();
 
+  /* 1b. A new version reaches a device that opened the old one minutes ago (0.8.5). The web host lets browsers keep
+     files for 10 minutes, so without care the new offline worker stores the OLD page and keeps it. */
+  var release = 'old';
+  var host = http.createServer(function (req, res) {
+    var f = req.url.split('?')[0]; if (f === '/') { f = '/index.html'; }
+    var full = path.join(SITE, f);
+    if (!fs.existsSync(full) || fs.statSync(full).isDirectory()) { res.writeHead(404); res.end('no'); return; }
+    var body = fs.readFileSync(full);
+    if (f === '/index.html') { body = body.toString().replace(/(name="app-version" content=")[^"]*/, '$1' + release); }
+    if (f === '/sw.js') { body = body.toString().replace(/var VERSION = '[^']+'/, "var VERSION = 'test-" + release + "'"); }
+    res.writeHead(200, { 'Content-Type': TYPES[f.split('.').pop()] || 'application/octet-stream', 'Cache-Control': 'max-age=600' });
+    res.end(body);
+  });
+  await new Promise(function (r) { host.listen(0, '127.0.0.1', r); });
+  var HOST = 'http://127.0.0.1:' + host.address().port + '/';
+  var ctxU = await browser.newContext({ viewport: { width: 375, height: 667 } });
+  var settled = async function (p, name) {
+    for (var i = 0; i < 80; i++) {
+      if (await p.evaluate(async function (n) { var r = await navigator.serviceWorker.getRegistration(), k = await caches.keys(); return !!r && !!r.active && !r.installing && !r.waiting && k.length === 1 && k[0] === n; }, name)) { return true; }
+      await p.waitForTimeout(100);
+    }
+    return false;
+  };
+  var pu = await ctxU.newPage(); await pu.goto(HOST); var s1 = await settled(pu, 'test-old'); await pu.close();
+  release = 'new';
+  pu = await ctxU.newPage(); await pu.goto(HOST); var s2 = await settled(pu, 'test-new'); await pu.close();
+  pu = await ctxU.newPage(); await pu.goto(HOST); await pu.waitForSelector('.task');
+  var shown = await pu.getAttribute('meta[name=app-version]', 'content');
+  ok('a new version shows on the second opening, even minutes after the old one was opened', s1 && s2 && shown === 'new', 'settled ' + s1 + ' ' + s2 + ', shows ' + shown);
+  await ctxU.setOffline(true); await pu.reload(); await pu.waitForSelector('.task', { timeout: 5000 }).catch(function () {});
+  ok('and it still starts without a connection', (await pu.$$('.task')).length > 0);
+  await ctxU.close(); host.close();
+
   /* 2. Home-screen hint on iPhone Safari (not yet on the home screen) */
   var ctx2 = await browser.newContext({ viewport: { width: 375, height: 667 }, hasTouch: true, serviceWorkers: 'block' });
   await ctx2.addInitScript('Object.defineProperty(navigator, "standalone", { value: false, configurable: true }); Object.defineProperty(navigator, "maxTouchPoints", { value: 5, configurable: true });');

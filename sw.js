@@ -1,7 +1,7 @@
 // On Course service worker. Bump VERSION on every deploy that changes a cached file.
 // No start_url in the manifest on purpose: Add to Home Screen keeps the ?j= link, and
 // ignoreSearch below serves index.html for it, so the app also starts offline.
-var VERSION = 'on-course-v13';
+var VERSION = 'on-course-v14';
 var SHELL = [
   './',
   'index.html',
@@ -14,8 +14,10 @@ var SHELL = [
   'firebase-database-compat.js'
 ];
 
+// cache: 'reload' skips the browser's own 10-minute copy of each file. Without it a new version could store
+// the OLD page and keep it until the next version (0.8.5).
 self.addEventListener('install', function (e) {
-  e.waitUntil(caches.open(VERSION).then(function (c) { return c.addAll(SHELL); }).then(function () { return self.skipWaiting(); }));
+  e.waitUntil(caches.open(VERSION).then(function (c) { return c.addAll(SHELL.map(function (u) { return new Request(u, { cache: 'reload' }); })); }).then(function () { return self.skipWaiting(); }));
 });
 
 self.addEventListener('activate', function (e) {
