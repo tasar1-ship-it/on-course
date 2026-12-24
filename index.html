@@ -1,10 +1,10 @@
 <!doctype html>
-<!-- On Course, version 0.8.5 (24 December 2026): a new version always fetches fresh files, so a device cannot get stuck on the old page. Version 0.8.4 (24 December 2026): an English / Español switch under the task name sets the language the microphone listens for. Version 0.8.3 (23 December 2026): a question mark next to Today opens the guide. Version 0.8.2 (18 December 2026): a synced page in the browser reloads once with the list's link code, so Add to Home Screen saves a synced app. Version 0.8.1 (18 December 2026): Save waits for a picture that is still being prepared, instead of saving the task without it. Version 0.8 (17 December 2026): a picture (a homework screenshot) can be attached to a task and syncs to the other device; kept in its own database node ocpics/. Version 0.7: school subjects, Test and Project tags with a Coming up countdown, a streak of cleared days and a short finish burst. Service worker: on-course-v14. -->
+<!-- On Course, version 0.8.6 (24 December 2026): the app no longer listens itself (the browser's speech recognition proved unreliable on iPhone); the microphone button opens the keyboard and points to its microphone key; the English / Español switch of 0.8.4 is gone; the version number shows at the bottom of the page. Version 0.8.5 (24 December 2026): a new version always fetches fresh files, so a device cannot get stuck on the old page. Version 0.8.4 (24 December 2026): an English / Español switch under the task name sets the language the microphone listens for. Version 0.8.3 (23 December 2026): a question mark next to Today opens the guide. Version 0.8.2 (18 December 2026): a synced page in the browser reloads once with the list's link code, so Add to Home Screen saves a synced app. Version 0.8.1 (18 December 2026): Save waits for a picture that is still being prepared, instead of saving the task without it. Version 0.8 (17 December 2026): a picture (a homework screenshot) can be attached to a task and syncs to the other device; kept in its own database node ocpics/. Version 0.7: school subjects, Test and Project tags with a Coming up countdown, a streak of cleared days and a short finish burst. Service worker: on-course-v15. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="app-version" content="0.8.5">
+<meta name="app-version" content="0.8.6">
 <style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}[hidden]{display:none!important}</style>
 <title>On Course</title>
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -267,10 +267,7 @@ textarea.txt{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:16px;r
 .picscroll img{display:block;width:100%;height:auto;border-radius:8px}
 .micbtn{width:52px;flex:none;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);display:grid;place-items:center;cursor:pointer}
 .micbtn svg{width:24px;height:24px}
-.micbtn.on{background:var(--bad);border-color:var(--bad);color:#fff;animation:mic 1.2s ease-in-out infinite}
-@keyframes mic{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb,var(--bad) 45%,transparent)}50%{box-shadow:0 0 0 8px transparent}}
-.miclang{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px;font-size:14px;color:var(--muted)}
-.miclang .seg-toggle button{min-height:40px}
+.ver{margin:26px 0 0;text-align:center;font-size:12.5px;color:var(--muted)}
 .mic-hint{margin:8px 0 0;font-size:14px;color:var(--muted)}
 
 /* School subjects, tests and projects, streak, finish burst (version 0.7) */
@@ -326,7 +323,7 @@ textarea.txt{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:16px;r
   </div></div>
 </header>
 
-<main class="gutter"><div class="inner" id="main"></div></main>
+<main class="gutter"><div class="inner" id="main"></div><p class="ver" id="ver"></p></main>
 
 <button class="fab" data-action="add"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>Add task</button>
 
@@ -337,11 +334,7 @@ textarea.txt{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:16px;r
       <label class="lab" for="task-title" style="display:block">What needs doing?</label>
       <div class="titlerow">
         <input class="txt" id="task-title" type="text" maxlength="90" autocomplete="off" placeholder="Type it, or tap the mic and say it">
-        <button type="button" class="micbtn" id="mic-btn" aria-label="Say the task" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg></button>
-      </div>
-      <div class="miclang" role="group" aria-labelledby="mic-lang-lab">
-        <span id="mic-lang-lab">I speak</span>
-        <div class="seg-toggle"><button type="button" data-mic-lang="en" lang="en" aria-pressed="true">English</button><button type="button" data-mic-lang="es" lang="es" aria-pressed="false">Español</button></div>
+        <button type="button" class="micbtn" id="mic-btn" aria-label="Open the keyboard to say the task"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg></button>
       </div>
       <p class="mic-hint" id="mic-hint" role="status" hidden></p>
     </div>
@@ -928,7 +921,7 @@ function openSheet(id){
   scrim.hidden = false;
   if (!t) setTimeout(() => document.getElementById('task-title').focus(), 60);
 }
-function closeSheet(){ stopMic(); scrim.hidden = true; editing = null; SHEETN++; }
+function closeSheet(){ scrim.hidden = true; editing = null; SHEETN++; }
 const SH = {week: null, dates: new Set(), days: new Set(), auto: null}; // auto: the day ticked for him when the sheet opened
 function weekRange(W){ const E = addDays(W,6); return W.getMonth()===E.getMonth() ? W.getDate()+'–'+E.getDate()+' '+MON[E.getMonth()] : W.getDate()+' '+MON[W.getMonth()]+' – '+E.getDate()+' '+MON[E.getMonth()]; }
 function renderDayOpts(){
@@ -950,52 +943,14 @@ document.getElementById('day-opts').addEventListener('change', e => {
   if (inp.checked) set.add(key); else set.delete(key);
 });
 
-/* ---------- Voice dictation (version 0.4) ----------
-   Uses the browser's speech recognition where it exists. Where it does not (or it fails),
-   the button opens the keyboard and points to its microphone key, which works on every iPhone and iPad. */
+/* ---------- Saying a task (version 0.8.6) ----------
+   The app does not listen itself any more. On iPhone and iPad the browser's speech recognition stops hearing
+   after its first use and cannot be relied on (WebKit bug 321436, open since August 2026). The button opens the
+   keyboard and points to its microphone key: that is Apple's own dictation, the same as in every other app. */
 const micBtn = document.getElementById('mic-btn'), micHint = document.getElementById('mic-hint'), titleInp = document.getElementById('task-title');
-let rec = null;
-// The language to listen for (0.8.4): his last choice on this device, else the device's own language.
-const MICLANG = 'oncourse-mic-lang', micLangBtns = [...document.querySelectorAll('[data-mic-lang]')];
-let micLang = null;
-try { micLang = localStorage.getItem(MICLANG); } catch(e){}
-if (micLang !== 'en' && micLang !== 'es') micLang = /^es/i.test(navigator.language || '') ? 'es' : 'en';
-function micLangName(){ return micLang === 'es' ? 'Spanish' : 'English'; }
-function micLangTag(){ const d = navigator.language || ''; return d.slice(0,2).toLowerCase() === micLang ? d : (micLang === 'es' ? 'es-ES' : 'en-GB'); }
-function micLangShow(){ micLangBtns.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.micLang === micLang))); }
-micLangBtns.forEach(b => b.addEventListener('click', () => {
-  stopMic(); micSay('');
-  micLang = b.dataset.micLang; micLangShow();
-  try { localStorage.setItem(MICLANG, micLang); } catch(e){}
-}));
-micLangShow();
 function micSay(t){ micHint.textContent = t; micHint.hidden = !t; }
-function micKeyboard(){ titleInp.focus(); micSay('Tap the microphone key on the keyboard and say the task. The keyboard listens in its own language: switch the keyboard to ' + micLangName() + ' first.'); }
-function stopMic(){ if (rec){ try { rec.stop(); } catch(e){} } }
-micBtn.addEventListener('click', () => {
-  if (rec){ stopMic(); return; }
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SR) return micKeyboard();
-  const before = titleInp.value.trim();
-  try {
-    rec = new SR();
-    rec.lang = micLangTag(); rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
-    rec.onresult = e => {
-      let t = ''; for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript;
-      t = t.trim(); if (!t) return;
-      if (!before) t = t.charAt(0).toUpperCase() + t.slice(1);
-      titleInp.value = (before ? before + ' ' : '') + t;
-    };
-    rec.onerror = e => { rec = null; micBtn.classList.remove('on'); micBtn.setAttribute('aria-pressed','false');
-      if (e && e.error === 'not-allowed') micSay('The microphone is not allowed here. Use the microphone key on the keyboard instead.');
-      else if (e && e.error === 'language-not-supported') micSay(micLangName() + ' is not available for the microphone on this device.');
-      else if (e && e.error === 'no-speech') micSay('Didn\u2019t hear anything. Tap the mic and try again.');
-      else micKeyboard(); };
-    rec.onend = () => { rec = null; micBtn.classList.remove('on'); micBtn.setAttribute('aria-pressed','false'); if (micHint.textContent.indexOf('Listening') === 0) micSay(''); };
-    rec.start();
-    micBtn.classList.add('on'); micBtn.setAttribute('aria-pressed','true'); micSay('Listening in ' + micLangName() + '\u2026 say the task.');
-  } catch(e){ rec = null; micKeyboard(); }
-});
+micBtn.addEventListener('click', () => { titleInp.focus(); micSay('Tap the microphone key on the keyboard and say the task.'); });
+document.getElementById('ver').textContent = 'On Course ' + document.querySelector('meta[name="app-version"]').content;
 function updateDaysLegend(){ document.getElementById('days-legend').textContent = document.getElementById('task-repeat').checked ? 'Repeat on' : 'Day'; }
 document.getElementById('task-repeat').addEventListener('change', () => {
   // Carry the choice across when switching between one day and repeating.
