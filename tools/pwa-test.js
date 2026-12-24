@@ -91,7 +91,30 @@ var TYPES = { html: 'text/html; charset=utf-8', js: 'application/javascript', js
   ok('dictation: the listening note goes away afterwards', await p6.isHidden('#mic-hint'));
   await p6.click('label.opt[data-cat="other"]'); await p6.click('#task-form button[type=submit]');
   ok('dictation: the dictated task is saved', (await p6.$$eval('.t-title', function (a) { return a.map(function (e) { return e.textContent; }); })).indexOf('Return library book') >= 0);
+  /* The language switch (0.8.4) */
+  var pressed = function (p) { return p.$$eval('[data-mic-lang]', function (a) { return a.filter(function (b) { return b.getAttribute('aria-pressed') === 'true'; }).map(function (b) { return b.dataset.micLang; }).join(); }); };
+  var heard = function (p) { return p.evaluate(function () { return window.__rec.lang; }); };
+  ok('language: an English device listens in English', (await heard(p6)) === 'en-US', await heard(p6));
+  await p6.click('.fab'); await p6.click('[data-mic-lang="es"]'); await p6.click('#mic-btn');
+  ok('language: Español makes it listen in Spanish, and the hint says so', (await heard(p6)) === 'es-ES' && /Listening in Spanish/.test(await p6.textContent('#mic-hint')), await heard(p6));
+  await p6.click('[data-mic-lang="en"]');
+  ok('language: switching while listening stops the microphone', (await p6.getAttribute('#mic-btn', 'aria-pressed')) === 'false' && (await p6.isHidden('#mic-hint')));
+  await p6.click('[data-mic-lang="es"]');
+  await p6.reload(); await p6.waitForSelector('.task'); await p6.click('.fab');
+  ok('language: the choice is remembered after a reload', (await pressed(p6)) === 'es', await pressed(p6));
+  var wide = [], ws = [320, 375, 430, 1024];
+  for (var wi = 0; wi < ws.length; wi++) { await p6.setViewportSize({ width: ws[wi], height: 700 });
+    if (await p6.evaluate(function () { var f = document.getElementById('task-form'); return f.scrollWidth > f.clientWidth || document.documentElement.scrollWidth > innerWidth; })) { wide.push(ws[wi]); } }
+  ok('language: the sheet fits on every screen size', wide.length === 0, wide.join());
   await ctx6.close();
+  var ctx7 = await browser.newContext({ viewport: { width: 1024, height: 1366 }, serviceWorkers: 'block', locale: 'es-ES' });
+  await ctx7.addInitScript('window.SpeechRecognition = function () { window.__rec = this; this.start = function () {}; this.stop = function () { this.onend(); }; };');
+  var p7 = await ctx7.newPage(); p7.on('pageerror', function (e) { errs.push('pageerror ' + e.message); });
+  await p7.goto(BASE); await p7.waitForSelector('.task'); await p7.click('.fab');
+  ok('language: a Spanish device starts on Español', (await pressed(p7)) === 'es', await pressed(p7));
+  await p7.click('[data-mic-lang="en"]'); await p7.click('#mic-btn');
+  ok('language: English can be chosen on a Spanish device', (await heard(p7)) === 'en-GB', await heard(p7));
+  await ctx7.close();
 
   ok('no page errors', errs.length === 0, errs.join(' | '));
   await browser.close(); server.close();
